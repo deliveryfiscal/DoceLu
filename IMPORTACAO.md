@@ -1,0 +1,90 @@
+# Conferência do catálogo inicial
+
+86 produtos, 53 fotos associadas por número e URL, 33 sem foto, zero arquivos referenciados ausentes. Conferência de correspondência por arquivo, sem validação visual individual pela loja. Dados do CSV preservados em original.csv. Catálogo preparado no código. Importação no banco remoto pendente.
+
+- 1 · Bolo chocolate sem cobertura P · sem foto
+- 2 · BOLO DE CENOURA - M sem cobertura · /img/2.webp
+- 3 · BOLO DE CENOURA - P sem cobertura · /img/3.webp
+- 4 · BOLO DE CENOURA COM COBERTURA - M · /img/4.webp
+- 5 · BOLO DE CENOURA COM COBERTURA - P · /img/5.webp
+- 6 · BOLO DE FUBÁ - M · /img/6.webp
+- 7 · BOLO DE FUBÁ COM GOIABADA - M · /img/7.webp
+- 8 · BOLO DE FUBÁ CREMOSO - G · /img/8.webp
+- 9 · BOLO DE FUBÁ CREMOSO - P · /img/9.webp
+- 10 · BOLO DE MAÇA - M · /img/10.webp
+- 11 · BOLO DE MANDIOCA - P · /img/11.webp
+- 12 · Bolo de Milho G · /img/12.webp
+- 13 · BOLO DOIS AMORES - G · /img/13.webp
+- 14 · BOLO DOIS AMORES - P · /img/14.webp
+- 15 · BOLO PISICNA DE BRIGADEIRO · /img/15.webp
+- 16 · BOLO PISICNA NINHO COM NUTELLA · /img/16.webp
+- 17 · BOLO VULCÃO DE CENOURA COM BRIGADEIRO - P · /img/17.webp
+- 18 · BOLO VULCÃO DE CHOCOLATE - M · /img/18.webp
+- 19 · BOLO VULCÃO DE CHOCOLATE - P · /img/19.webp
+- 20 · BOLO NO POTE - BRIGADEIRO · /img/20.webp
+- 21 · BOLO NO POTE - NINHO · /img/21.webp
+- 22 · BOLO NO POTE - PRESTIGIO · /img/22.webp
+- 23 · BRIGADEIRO AO LEITE GOURMET 20G · /img/23.webp
+- 24 · BRIGADEIRO FERRERO ROCHER 20G · /img/24.webp
+- 25 · CAFÉ - DUAS DOSE · sem foto
+- 26 · Café c\Leite · sem foto
+- 27 · CAFÉ ESPRESSO · /img/27.webp
+- 28 · cafe passado coado · sem foto
+- 29 · CAPPUCCINO · /img/29.webp
+- 30 · CHOCOLATE · /img/30.webp
+- 31 · OVO MEXIDO · sem foto
+- 32 · CONTRA FILÉ · /img/32.webp
+- 33 · FEIJODA · /img/33.webp
+- 34 · FILE DE PEIXE Á MILANESA · /img/34.webp
+- 35 · MARMITA FEIJOADA M · sem foto
+- 36 · OMELETES RECHEADAS · sem foto
+- 37 · Panquecas da Casa · sem foto
+- 38 · Parmegiana Frango · /img/38.webp
+- 39 · PORÇÃO DE BATATA PQ · sem foto
+- 40 · STROGONOFF · /img/40.webp
+- 41 · VIRADO Á PAULISTA · sem foto
+- 42 · COPÃO DA FELICIDADE - KINDER BUENO 200ML · /img/42.webp
+- 43 · mentos · sem foto
+- 44 · trident · sem foto
+- 45 · FATIA MILHO CREMOSO · sem foto
+- 46 · FATIA - BOLO DE BRIGADEIRO · /img/46.webp
+- 47 · FATIA - PRESTIGIO · /img/47.webp
+- 48 · FATIA - RED VELVET · /img/48.webp
+- 49 · FATIA ABACAXI C\DOCE DE LEITE · sem foto
+- 50 · FATIA AMEIXA C\DOCE DE LEITE · sem foto
+- 51 · FATIA DE BRIGADEIRO C\MORANGO · sem foto
+- 52 · FATIA DE MARACUJA · sem foto
+- 53 · FATIA FLORESTA NEGRA · sem foto
+- 54 · Coca Cola 220 ml · sem foto
+- 55 · Pão na chapa com requeijão · /img/55.webp
+- 56 · AGUA MINERAL · /img/56.webp
+- 57 · AGUA MINERAL 1L · sem foto
+- 58 · BALLY - SONIC · sem foto
+- 59 · brama · sem foto
+- 60 · COCA COLA 200ML · /img/60.webp
+- 61 · COCA COLA 600ML · /img/61.webp
+- 62 · COCA COLA LATA · /img/62.webp
+- 63 · COCA COLA ZERO LATA · /img/63.webp
+- 64 · ENERGETICO - BALY · /img/64.webp
+- 65 · GATORAIDE · sem foto
+- 66 · H2O LIMONETO · /img/66.webp
+- 67 · LIMÃO - ADICIONAL · sem foto
+- 68 · RED BULL · sem foto
+- 69 · skol · sem foto
+- 70 · SUCO DEL VALE - UVA · sem foto
+- 71 · TUBAINA KS · sem foto
+- 72 · CROISSANT - CHOCOLATE · /img/72.webp
+- 73 · CROISSANT - PIZZA · /img/73.webp
+- 74 · MISTO QUENTE · /img/74.webp
+- 75 · PÃO DE QUEIJO · /img/75.webp
+- 76 · TORTA - FRANGO · /img/76.webp
+- 77 · BOMBOM DE UVA NO POTE · sem foto
+- 78 · BROWNIE - DOCE DE LEITE · /img/78.webp
+- 79 · BROWNIE - NINHO COM NUTELLA · /img/79.webp
+- 80 · BROWNIE - NUTELLA · sem foto
+- 81 · BROWNIE C\ KINDER · sem foto
+- 82 · Brownie s\recheio · sem foto
+- 83 · FATIA PUDIM · /img/83.webp
+- 84 · TORTA COOKIE · /img/84.webp
+- 85 · TORTA DE PISTACHE · sem foto
+- 86 · TORTA ESCOCESA DO PICA-PAU · /img/86.webp
