@@ -11,7 +11,9 @@ Cartão exige conferência manual. Impressão pelo navegador. Validar papel, dri
 Limites de homologação
 
 - Dados em um documento JSON sob bloqueio transacional. Separar tabelas, paginar histórico e testar concorrência e recuperação antes de produção.
-- Banco privado bloqueia acesso direto dos clientes. Perfis fixos no servidor, gerente e admin equivalentes. Faltam Supabase Auth, permissões granulares no banco, gestão de usuários, limitação de tentativas e auditoria de permissões.
-- Configuração e grupos usam JSON. Fotos por URL. Faltam upload Storage, gestão independente de categorias, reimportação assistida no painel e preferências de impressora.
+- Banco privado bloqueia acesso direto dos clientes. Perfis fixos no servidor, somente admin gerencia a equipe. Faltam Supabase Auth, permissões granulares no banco, limitação de tentativas e sessões com expiração.
+- Configuração e grupos usam JSON. Fotos por URL. Faltam gestão independente de categorias e preferências de impressora.
 - Atualização do painel a cada oito segundos pode aguardar fechamento do formulário. Validar alertas físicos, agendamento, impressão e pagamentos. Não há aprovação automática.
 - Para repetir o teste Chromium Linux use servidor isolado com loja fechada e operador Teste admin cuja senha seja TEST_PASS. Execute node browser.mjs. O teste lança pedido local.
+
+Em Configurações → Equipe, o administrador cadastra operadores com senha individual e pode desativá-los. A conta inicial continua nas variáveis. Para upload, crie bucket público docelu restrito a WebP, sem escrita pública, e defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY somente no servidor. Teste o envio antes de operar. A reimportação exige os mesmos 86 nomes, ordem e referências. Confira diferenças antes de confirmar, pois pode restaurar fotos e preços originais.

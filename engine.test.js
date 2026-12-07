@@ -81,3 +81,30 @@ test("preço, disponibilidade e balcão", () => {
   call("pay", { id, discount: 0, extra: 0, pay: { Pix: 3000 } }, counter);
   assert.equal(s.orders.at(-1).total, 3000);
 });
+import { execute, login } from "./management.js";
+test("reimportação sem duplicação e acesso revogável", () => {
+  let x = initial(),
+    csv = fs.readFileSync("original.csv", "utf8");
+  assert.deepEqual(
+    execute(x, { op: "preview", csv, rev: 0 }, admin).changes,
+    [],
+  );
+  x.products[0].price = 1;
+  execute(x, { op: "import", csv, rev: 0, confirm: 0 }, admin);
+  assert.equal(x.products.length, 86);
+  assert.equal(x.products[0].price, 2000);
+  let password = crypto.randomUUID(),
+    header =
+      "Bearer " + encodeURIComponent(JSON.stringify(["Teste B", password])),
+    b = {
+      op: "staff",
+      name: "Teste B",
+      role: "caixa",
+      password,
+      enabled: true,
+    };
+  execute(x, { ...b, rev: x.rev }, admin);
+  assert.equal(login(x, header).role, "caixa");
+  execute(x, { ...b, enabled: false, rev: x.rev }, admin);
+  assert.throws(() => login(x, header));
+});

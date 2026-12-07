@@ -1,3 +1,4 @@
+import { login, execute, upload } from "../management.js";
 import { initial, run } from "../engine.js";
 import fs from "node:fs";
 import pg from "pg";
@@ -22,19 +23,6 @@ export default async function handler(req, res) {
     }
     let b = req.body || JSON.parse(raw),
       user;
-    if (req.headers.authorization) {
-      let [name, password] = JSON.parse(
-          decodeURIComponent(req.headers.authorization.slice(7)),
-        ),
-        u = JSON.parse(process.env.STAFF || "[]").find((x) => x.name === name);
-      if (
-        !u ||
-        !u.password ||
-        !timingSafeEqual(hash(password), hash(u.password))
-      )
-        throw Error("Acesso inválido");
-      user = { name, role: u.role };
-    }
     let s;
     if (pool) {
       db = await pool.connect();
@@ -46,13 +34,20 @@ export default async function handler(req, res) {
       ).rows[0]?.data;
     } else {
       if (process.env.VERCEL) {
-        if (b.op !== "read" || user) throw Error("Banco pendente");
+        if (b.op !== "read" || req.headers.authorization)
+          throw Error("Banco pendente");
         return res.end(JSON.stringify(run(initial(), b, null)));
       }
       if (fs.existsSync("state.json"))
         s = JSON.parse(fs.readFileSync("state.json"));
     }
-    let result = run((s ??= initial()), b, user);
+    s ??= initial();
+    user = login(s, req.headers.authorization);
+    if (b.op === "upload") {
+      if (db) await db.query("commit");
+      return res.end(JSON.stringify(await upload(b, user)));
+    }
+    let result = execute(s, b, user);
     if (b.op !== "read") {
       if (db)
         await db.query("update doce_private.state set data=$1 where id=1", [s]);

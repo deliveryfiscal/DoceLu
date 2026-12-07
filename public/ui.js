@@ -209,7 +209,10 @@ function draw() {
       (page === "Loja" ? "Nossas Delícias" : page) +
       "</h2>" +
       field("search", "Buscar produto", q, "search") +
-      (page === "Produtos" ? btn("Novo produto", "editProduct(0)") : "") +
+      (page === "Produtos"
+        ? btn("Novo produto", "editProduct(0)") +
+          '<label>Conferir CSV original<input type=file accept=".csv" onchange="preview(this)"></label>'
+        : "") +
       '<div class="grid" id="list"></div><nav>' +
       (admin
         ? ""
@@ -577,6 +580,8 @@ function panel() {
     html +=
       "Valores de bairros em centavos. Horários são informativos. Abertura manual. Métodos são nomes únicos, incluindo Dinheiro se aceito. Mesas são nomes em texto." +
       btn("Editar loja", 'editor("shop",h)');
+  if (page === "Configurações" && s.role === "admin")
+    html += btn("Equipe", "team()");
   if (page === "Auditoria") html += pretty(s.log.slice().reverse());
   if (page === "Relatórios")
     html +=
@@ -773,6 +778,7 @@ function editProduct(id) {
       field("pd", "Descrição", p.desc) +
       field("pp", "Preço em reais", (p.price || 0) / 100) +
       field("ph", "Foto (URL ou caminho)", p.photo) +
+      '<label>Enviar foto<input type=file accept="image/*" onchange="photo(this)"></label>' +
       field("rank", "Ordem", p.rank) +
       field("low", "Alerta de estoque", p.low) +
       Object.entries({
@@ -866,3 +872,52 @@ if (admin)
   setInterval(() => {
     if (auth) refresh();
   }, 8000);
+let csv, revision;
+async function preview(input) {
+  try {
+    csv = await input.files[0].text();
+    let r = await api("preview", { csv });
+    revision = r.revision;
+    show(
+      "<h2>86 produtos conferidos</h2>" +
+        pretty(r.changes) +
+        (r.changes.length
+          ? btn("Aplicar alterações", "act('import',{csv,confirm:revision})")
+          : "Sem alterações"),
+    );
+  } catch (e) {
+    alert(e.message);
+  }
+}
+function team() {
+  show(
+    "<h2>Equipe</h2>" +
+      pretty(s.staff) +
+      "Use o mesmo nome para alterar o acesso. Senha vazia mantém a atual." +
+      field("staffName", "Usuário") +
+      field("staffPw", "Senha de 12 caracteres ou mais", "", "password") +
+      sel("staffRole", ["cozinha", "caixa", "gerente", "admin"]) +
+      sel("enabled", ["Ativo", "Desativado"]) +
+      btn(
+        "Salvar acesso",
+        "act('staff',{name:v('staffName'),password:v('staffPw'),role:v('staffRole'),enabled:v('enabled')==='Ativo'})",
+      ),
+  );
+}
+async function photo(input) {
+  try {
+    let img = await createImageBitmap(input.files[0]),
+      c = document.createElement("canvas"),
+      scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+    c.width = img.width * scale;
+    c.height = img.height * scale;
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    let r = await api("upload", {
+      image: c.toDataURL("image/webp", 0.84).split(",")[1],
+    });
+    $("#ph").value = r.url;
+    alert("Foto enviada. Salve o produto.");
+  } catch (e) {
+    alert(e.message);
+  }
+}
