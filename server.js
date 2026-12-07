@@ -17,6 +17,8 @@ http
     r.setHeader(
       "Content-Type",
       {
+        svg: "image/svg+xml",
+        woff2: "font/woff2",
         html: "text/html; charset=utf-8",
         js: "text/javascript",
         css: "text/css",

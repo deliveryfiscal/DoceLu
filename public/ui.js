@@ -135,6 +135,7 @@ function go(p) {
   scrollTo(0, 0);
 }
 function draw() {
+  if(!admin)return storefront();
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
@@ -351,7 +352,7 @@ function favorite(id, k) {
   fav = fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id];
   localStorage.fav = json(fav);
   detail(id, k);
-  list();
+  if(admin)list();else storefront();
 }
 function add(id, k) {
   let p = prod(id),

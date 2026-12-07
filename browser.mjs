@@ -16,17 +16,17 @@ try {
   for (let width of [390, 1366]) {
     await p.setViewportSize({ width, height: 844 });
     await p.goto("http://127.0.0.1:3000");
-    await p.waitForSelector(".item");
-    assert.equal(await p.locator(".item").count(), 86);
+    await p.click(".cta");
+    assert.equal(await p.locator(".rowProduct").count(), 86);
     assert(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
     await p.screenshot({ path: "/tmp/menu" + width + ".png" });
-    await p.locator(".item").first().click();
+    await p.locator(".rowProduct").first().click();
     await p.getByText("Salvar na sacola").click();
-    await p.locator("nav .gold").click();
+    await p.locator("nav button:nth-child(3)").click();
     assert(await p.getByText("Confirmar pedido").isDisabled());
     await p.keyboard.press("Escape");
   }
