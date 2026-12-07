@@ -1,3 +1,4 @@
+import { remote, sync } from "../remote.js";
 import { login, execute, upload } from "../management.js";
 import { initial, run } from "../engine.js";
 import fs from "node:fs";
@@ -12,6 +13,16 @@ export default async function handler(req, res) {
   res.setHeader("Content-Type", "application/json");
   let db;
   try {
+    if (process.env.DOCE_SYNC_SECRET && req.method === "GET") {
+      let id = new URL(req.url, "https://localhost").searchParams.get("image");
+      if (!/^[a-f0-9-]{36}$/.test(id)) throw Error();
+      let image = await sync("image", { id });
+      if (!image) throw Error();
+      res.setHeader("Content-Type", "image/webp");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "public,max-age=31536000,immutable");
+      return res.end(Buffer.from(image, "base64"));
+    }
     if (req.method !== "POST" || req.headers["x-doce"] !== "1") throw Error();
     let raw = "";
     if (!req.body) {
@@ -23,6 +34,10 @@ export default async function handler(req, res) {
     }
     let b = req.body || JSON.parse(raw),
       user;
+    if (process.env.DOCE_SYNC_SECRET)
+      return res.end(
+        JSON.stringify(await remote(b, req.headers.authorization)),
+      );
     let s;
     if (pool) {
       db = await pool.connect();

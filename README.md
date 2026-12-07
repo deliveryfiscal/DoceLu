@@ -17,3 +17,11 @@ Limites de homologação
 - Para repetir o teste Chromium Linux use servidor isolado com loja fechada e operador Teste admin cuja senha seja TEST_PASS. Execute node browser.mjs. O teste lança pedido local.
 
 Em Configurações → Equipe, o administrador cadastra operadores com senha individual e pode desativá-los. A conta inicial continua nas variáveis. Para upload, crie bucket público docelu restrito a WebP, sem escrita pública, e defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY somente no servidor. Teste o envio antes de operar. A reimportação exige os mesmos 86 nomes, ordem e referências. Confira diferenças antes de confirmar, pois pode restaurar fotos e preços originais.
+
+## Implantação atual na Vercel
+
+A produção usa remote.js com SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e DOCE_SYNC_SECRET restritos ao servidor. Este modo tem precedência sobre DATABASE_URL. O banco mantém um documento de operação privado com controle de revisão para impedir sobrescrita concorrente. Fotos novas ficam em doce_private.photos e são servidas pela API. As fotos iniciais estão no Git. A consulta do cardápio lê apenas configuração, catálogo e revisão.
+
+Primeiro acesso do proprietário: no SQL Editor do projeto dedicado execute apenas SELECT codigo FROM doce_private.primeiro_acesso; e use o resultado em /painel → Primeiro acesso. Escolha usuário e senha próprios. A transação consome o código uma única vez. Não compartilhe o código. O login da equipe é independente da senha Supabase. Gerencie operadores em Configurações → Equipe.
+
+Para reproduzir em outro projeto vazio, substitua HASH_PLACEHOLDER no modelo remote.sql.template pelo SHA-256 hexadecimal de um segredo aleatório de 32 bytes codificado em hexadecimal (calcule sobre o texto). Execute o modelo e inicialize a linha 1 com o JSON de initial() de engine.js. Nunca aplique novamente sobre a base existente. schema.sql corresponde somente ao modo alternativo de conexão direta.

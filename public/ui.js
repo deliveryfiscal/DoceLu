@@ -138,6 +138,7 @@ function draw() {
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
+      btn("Primeiro acesso", "setupForm()") +
       field("user", "Usuário") +
       field("pass", "Senha", "", "password") +
       btn(
@@ -917,6 +918,28 @@ async function photo(input) {
     });
     $("#ph").value = r.url;
     alert("Foto enviada. Salve o produto.");
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function setupForm() {
+  show(
+    "<h2>Criar administrador</h2><p>Use o código de uso único disponível no banco da Doce Lu.</p>" +
+      field("code", "Código", "", "password") +
+      field("owner", "Usuário") +
+      field("pwd", "Senha com pelo menos 12 caracteres", "", "password") +
+      btn("Criar acesso", "setupOwner()", "gold"),
+  );
+}
+async function setupOwner() {
+  try {
+    let name = v("owner"),
+      password = v("pwd");
+    await api("setup", { name, password, code: v("code") });
+    auth = encodeURIComponent(JSON.stringify([name, password]));
+    d.close();
+    await refresh(true);
   } catch (e) {
     alert(e.message);
   }

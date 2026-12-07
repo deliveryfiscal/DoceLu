@@ -1,0 +1,42 @@
+create schema doce_private;
+revoke all on schema doce_private from public,anon,authenticated;
+create table doce_private.state(id int primary key check(id=1),data jsonb not null);
+create table doce_private.primeiro_acesso(codigo text not null);
+insert into doce_private.primeiro_acesso values(encode(extensions.gen_random_bytes(24),'hex'));
+create table doce_private.photos(id uuid primary key, image text not null);
+alter table doce_private.state enable row level security;
+alter table doce_private.primeiro_acesso enable row level security;
+alter table doce_private.photos enable row level security;
+revoke all on all tables in schema doce_private from public,anon,authenticated;
+create function public.doce_sync(secret text, action text, payload jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+if encode(sha256(convert_to(coalesce(secret,''),'UTF8')),'hex') <> 'HASH_PLACEHOLDER' then raise exception 'denied'; end if;
+case action
+when 'read' then select data into result from doce_private.state where id=1;
+when 'write','setup' then
+if action='setup' then delete from doce_private.primeiro_acesso where codigo=payload->>'code'; if not found then raise exception 'denied';end if;end if;
+update doce_private.state set data=payload->'state' where id=1 and (data->>'rev')::bigint=(payload->>'rev')::bigint;
+if not found then raise exception 'conflict';end if;result='true';
+when 'photo' then insert into doce_private.photos values((payload->>'id')::uuid,payload->>'image');result='true';
+when 'image' then select to_jsonb(image) into result from doce_private.photos where id=(payload->>'id')::uuid;
+else raise exception 'denied';end case;
+return result;end $$;
+revoke all on function public.doce_sync(text,text,jsonb) from public,authenticated;
+grant execute on function public.doce_sync(text,text,jsonb) to anon;
+create or replace function public.doce_sync(secret text, action text, payload jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+if encode(sha256(convert_to(coalesce(secret,''),'UTF8')),'hex') <> 'HASH_PLACEHOLDER' then raise exception 'denied'; end if;
+case action
+when 'menu' then select jsonb_build_object('shop',data->'shop','products',data->'products','rev',data->'rev','orders','[]'::jsonb,'clients','[]'::jsonb,'cash','[]'::jsonb,'log','[]'::jsonb) into result from doce_private.state where id=1;
+when 'read' then select data into result from doce_private.state where id=1;
+when 'write','setup' then
+if action='setup' then delete from doce_private.primeiro_acesso where codigo=payload->>'code'; if not found then raise exception 'denied';end if;end if;
+update doce_private.state set data=payload->'state' where id=1 and (data->>'rev')::bigint=(payload->>'rev')::bigint;
+if not found then raise exception 'conflict';end if;result='true';
+when 'photo' then insert into doce_private.photos values((payload->>'id')::uuid,payload->>'image');result='true';
+when 'image' then select to_jsonb(image) into result from doce_private.photos where id=(payload->>'id')::uuid;
+else raise exception 'denied';end case;
+return result;end $$;
+
