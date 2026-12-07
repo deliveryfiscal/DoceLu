@@ -89,29 +89,30 @@ function banner() {
   );
 }
 function tile(p, mini = false) {
-  let name = titleCase(p.name),
+  let name = tidy(p.name),
     price = money(p.price),
     image = p.photo
       ? '<img loading="lazy" alt="" src="' + esc(p.photo) + '">'
       : "";
-  return tap(
-    name + " · " + price,
-    "detail(" + p.id + ")",
-    image +
-      '<div class="copyItem"><div class="pname">' +
-      esc(name) +
-      "</div>" +
-      (mini
-        ? ""
-        : "<small>" + esc(p.desc.toLocaleLowerCase("pt-BR")) + "</small>") +
-      '<div class="cost"><b>' +
-      price +
-      "</b>" +
-      (p.active
-        ? '<span class="plus">' + icon("plus") + "</span>"
-        : "<small>Indisponível</small>") +
-      "</div></div>",
-    mini ? "mini" : "rowProduct",
+  return (
+    '<div class="' +
+    (mini ? "mini" : "rowProduct") +
+    '">' +
+    tap(
+      name,
+      "detail(" + p.id + ")",
+      image +
+        '<div class="copyItem"><div class="pname">' +
+        esc(name) +
+        "</div>" +
+        (mini ? "" : "<small>" + esc(sentence(p.desc)) + "</small>") +
+        "<b>" +
+        price +
+        "</b></div>",
+      "openProduct",
+    ) +
+    controls(p) +
+    "</div>"
   );
 }
 function home() {
@@ -220,7 +221,7 @@ function results() {
   for (let p of [...s.products].sort((a, b) => a.rank - b.rank)) {
     if (
       !matches(p, cat) ||
-      !norm(p.name).includes(norm(q)) ||
+      !norm([p.name, p.cat, p.desc].join(" ")).includes(norm(q)) ||
       (page === "Favoritos" && !fav.includes(p.id))
     )
       continue;

@@ -108,4 +108,61 @@ test("reimportação sem duplicação e acesso revogável", () => {
   execute(x, { ...b, enabled: false, rev: x.rev }, admin);
   assert.throws(() => login(x, header));
 });
-test('histórico exige chave do pedido e omite telefone',()=>{let x=initial(),key=crypto.randomUUID();Object.assign(x.shop,{open:true,pickup:true,methods:['Pix']});run(x,{op:'order',key,...web},null);assert.equal(run(x,{op:'track',tokens:[crypto.randomUUID()]},null).orders.length,0);let a=run(x,{op:'track',tokens:[key]},null).orders[0];assert.equal(a.status,'Novo');assert.equal(a.phone,undefined)})
+test("histórico exige chave do pedido e omite telefone", () => {
+  let x = initial(),
+    key = crypto.randomUUID();
+  Object.assign(x.shop, { open: true, pickup: true, methods: ["Pix"] });
+  run(x, { op: "order", key, ...web }, null);
+  assert.equal(
+    run(x, { op: "track", tokens: [crypto.randomUUID()] }, null).orders.length,
+    0,
+  );
+  let a = run(x, { op: "track", tokens: [key] }, null).orders[0];
+  assert.equal(a.status, "Novo");
+  assert.equal(a.phone, undefined);
+});
+test("entrega, complemento obrigatório, taxa, troco e resposta perdida", () => {
+  let x = initial();
+  Object.assign(x.shop, {
+    open: true,
+    delivery: true,
+    zones: { Centro: 350 },
+    methods: ["Dinheiro"],
+  });
+  x.products[0].groups = [
+    { name: "Teste", min: 1, max: 1, options: [{ name: "Extra", price: 100 }] },
+  ];
+  let b = {
+    ...web,
+    op: "order",
+    key: crypto.randomUUID(),
+    type: "Entrega",
+    zone: "Centro",
+    address: "Teste",
+    method: "Dinheiro",
+    changeFor: 5000,
+    expected: 2450,
+  };
+  assert.throws(() => run(structuredClone(x), b, null));
+  b.items = [{ id: 1, qty: 1, price: 2100, options: [[0]] }];
+  assert.throws(() => run(structuredClone(x), { ...b, expected: 2400 }, null));
+  let r = run(x, b, null);
+  assert.deepEqual(run(x, b, null), r);
+  assert.equal(x.orders.length, 1);
+  assert.equal(x.orders[0].changeFor, 5000);
+  run(
+    x,
+    {
+      op: "status",
+      status: "Aceito",
+      id: r.id,
+      key: crypto.randomUUID(),
+      rev: x.rev,
+    },
+    admin,
+  );
+  assert.equal(
+    run(x, { op: "track", tokens: [b.key] }, null).orders[0].status,
+    "Aceito",
+  );
+});

@@ -53,8 +53,11 @@ let s,
   page = admin ? "Pedidos" : "Loja",
   cat = "",
   q = "",
-  cart = JSON.parse(sessionStorage.getItem("bag" + admin) || "[]"),
-  token = sessionStorage.getItem("token" + admin) || key(),
+  cart = JSON.parse(
+    (admin ? sessionStorage : localStorage).getItem("bag" + admin) || "[]",
+  ),
+  token =
+    (admin ? sessionStorage : localStorage).getItem("token" + admin) || key(),
   busy = false,
   audio,
   last,
@@ -64,8 +67,11 @@ let s,
   end = "",
   fav = JSON.parse(localStorage.fav || "[]");
 function save() {
-  sessionStorage.setItem("bag" + admin, JSON.stringify(cart));
-  sessionStorage.setItem("token" + admin, token);
+  (admin ? sessionStorage : localStorage).setItem(
+    "bag" + admin,
+    JSON.stringify(cart),
+  );
+  (admin ? sessionStorage : localStorage).setItem("token" + admin, token);
 }
 async function api(op, data = {}) {
   let r = await fetch("/api", {
@@ -120,11 +126,13 @@ async function act(op, data) {
       token = key();
       save();
       page = admin ? "Pedidos" : "Loja";
-      alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
+      if (!admin) success(r.id, data);
+      else alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
     }
     await refresh(true);
   } catch (e) {
-    alert(e.message);
+    if (admin) alert(e.message);
+    else notice(e.message);
   } finally {
     busy = false;
   }
@@ -280,7 +288,7 @@ function list() {
           "<span>" +
           esc(p.name) +
           "<small>" +
-          esc(p.desc) +
+          esc(admin ? p.desc : sentence(p.desc)) +
           "</small><b>" +
           money(p.price) +
           (p.active ? "" : " · Indisponível") +
@@ -302,9 +310,9 @@ function detail(id, k = -1) {
   show(
     pic(p) +
       "<h2>" +
-      esc(p.name) +
+      esc(admin ? p.name : tidy(p.name)) +
       "</h2>" +
-      esc(p.desc) +
+      esc(admin ? p.desc : sentence(p.desc)) +
       "<b>" +
       money(p.price) +
       "</b>" +
@@ -383,7 +391,9 @@ function add(id, k) {
       (a, j) => a.length < p.groups[j].min || a.length > p.groups[j].max,
     )
   )
-    return alert("Confira quantidade e complementos");
+    return admin
+      ? alert("Confira quantidade e complementos")
+      : invalidGroups(p);
   cart[k < 0 ? cart.length : k] = {
     id,
     name: p.name,
@@ -405,13 +415,14 @@ function add(id, k) {
 function changed() {
   token = key();
   save();
-  draw();
+  if (admin) draw();
+  else redraw();
 }
 const line = (i) =>
   "<p>" +
   i.qty +
   " × " +
-  esc(i.name) +
+  esc(admin?i.name:tidy(i.name)) +
   " · " +
   money(i.qty * i.price) +
   "<br>" +
@@ -597,7 +608,7 @@ function panel() {
         .join("");
   if (page === "Configurações")
     html +=
-      "Valores de bairros em centavos. Horários são informativos. Abertura manual. Métodos são nomes únicos, incluindo Dinheiro se aceito. Mesas são nomes em texto." +
+      "Use sections para ordenar os títulos da vitrine, estimate para previsão, whatsapp com DDI e pixInstructions para instruções. Valores de bairros em centavos. Horários são informativos. Abertura manual. Métodos são nomes únicos, incluindo Dinheiro se aceito. Mesas são nomes em texto." +
       btn("Editar loja", 'editor("shop",h)');
   if (page === "Configurações" && s.role === "admin")
     html += btn("Equipe", "team()");
@@ -637,6 +648,7 @@ function card(o) {
         money(o.total) +
         " · " +
         esc(o.method) +
+        (o.changeFor ? " · Troco para " + money(o.changeFor) : "") +
         (o.paid ? " · Recebido manualmente" : " · Sem recebimento") +
         "</b>") +
     btn("Comanda", "receipt(" + id + ",0)") +

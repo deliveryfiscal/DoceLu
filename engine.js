@@ -267,6 +267,24 @@ export function run(s, b, user) {
         history: [],
       };
       o.total = num(total(o));
+      if (web) {
+        check(
+          b.expected === undefined || b.expected === o.total,
+          "Preço ou taxa mudou. Atualize a sacola.",
+        );
+        if (b.changeFor) {
+          check(
+            b.method.toLowerCase() === "dinheiro" &&
+              num(b.changeFor) >= o.total,
+          );
+          o.changeFor = b.changeFor;
+        }
+        if (b.when)
+          check(
+            shop.schedule && Date.parse(b.when) > Date.now(),
+            "Confira o agendamento",
+          );
+      }
       s.orders.push(o);
       out.id = o.id;
       if (o.phone && !s.clients.some((x) => x.phone === o.phone))

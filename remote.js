@@ -27,6 +27,10 @@ export async function sync(action, payload = {}) {
   return r.json();
 }
 export async function remote(b, header) {
+  if (b.op === "track") {
+    check(Array.isArray(b.tokens) && b.tokens.length <= 50);
+    return sync("track", { tokens: b.tokens });
+  }
   const s = await sync(!header && b.op === "read" ? "menu" : "read"),
     rev = s.rev,
     u = login(s, header);
