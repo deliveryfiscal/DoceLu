@@ -121,6 +121,12 @@ function home() {
   for (let p of s.products)
     if (picks.length < 9 && p.active && p.photo && !picks.includes(p))
       picks.push(p);
+  picks = [
+    ...new Set([
+      ...s.products.filter((p) => p.featured && p.active && p.photo),
+      ...picks,
+    ]),
+  ].slice(0, 9);
   return (
     banner() +
     '<div class="shortcuts">' +
@@ -274,9 +280,9 @@ function storefront() {
     [
       ["Início", "house", "visit('Loja')", first],
       ["Cardápio", "layout-grid", "visit('Cardápio')", page === "Cardápio"],
-      ["Sacola", "shopping-bag", "bag()", false],
+      ["Pedidos", "shopping-bag", "historyView()", false],
       ["Favoritos", "heart", "visit('Favoritos')", page === "Favoritos"],
-      ["Loja", "store", "info()", false],
+      ["Perfil", "store", "profile()", false],
     ]
       .map(([l, k, f, on]) =>
         tap(
@@ -288,6 +294,7 @@ function storefront() {
       )
       .join("") +
     "</nav>";
+  enhanceHome(first);
   if (first) {
     $(".slides").scrollLeft = shelf * $(".slides").clientWidth;
   } else {

@@ -25,9 +25,9 @@ try {
     );
     await p.screenshot({ path: "/tmp/menu" + width + ".png" });
     await p.locator(".rowProduct").first().click();
-    await p.getByText("Salvar na sacola").click();
-    await p.locator("nav button:nth-child(3)").click();
-    assert(await p.getByText("Confirmar pedido").isDisabled());
+    await p.getByText("Adicionar ·").click();
+    await p.locator(".floating").click();
+    assert(await p.getByText("Continuar para atendimento").isDisabled());
     await p.keyboard.press("Escape");
   }
   await p.goto("http://127.0.0.1:3000/painel");

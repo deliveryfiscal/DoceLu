@@ -108,3 +108,4 @@ test("reimportação sem duplicação e acesso revogável", () => {
   execute(x, { ...b, enabled: false, rev: x.rev }, admin);
   assert.throws(() => login(x, header));
 });
+test('histórico exige chave do pedido e omite telefone',()=>{let x=initial(),key=crypto.randomUUID();Object.assign(x.shop,{open:true,pickup:true,methods:['Pix']});run(x,{op:'order',key,...web},null);assert.equal(run(x,{op:'track',tokens:[crypto.randomUUID()]},null).orders.length,0);let a=run(x,{op:'track',tokens:[key]},null).orders[0];assert.equal(a.status,'Novo');assert.equal(a.phone,undefined)})

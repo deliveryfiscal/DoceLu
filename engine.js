@@ -44,6 +44,28 @@ export function run(s, b, user) {
     cash = s.cash.find((x) => x.who === who && !x.closed),
     o = s.orders.find((x) => x.id === id),
     out = {};
+  if (op === "track") {
+    check(Array.isArray(b.tokens) && b.tokens.length <= 50);
+    return {
+      orders: b.tokens.flatMap((t) => {
+        if (typeof t !== "string" || !/^[a-f0-9-]{36}$/.test(t)) return [];
+        let x = s.orders.find(
+          (o) => o.id === s.seen["Site/" + t]?.id && o.who === "Site",
+        );
+        return x
+          ? [
+              {
+                id: x.id,
+                status: x.status,
+                total: x.total,
+                type: x.type,
+                at: x.at,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
   if (op === "read")
     return {
       shop,

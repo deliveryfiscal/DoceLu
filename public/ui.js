@@ -115,6 +115,7 @@ async function act(op, data) {
     let r = await api(op, data);
     d.close();
     if (op === "order") {
+      if (!admin) rememberOrder(r.id);
       cart = [];
       token = key();
       save();
@@ -135,7 +136,7 @@ function go(p) {
   scrollTo(0, 0);
 }
 function draw() {
-  if(!admin)return storefront();
+  if (!admin) return storefront();
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
@@ -347,12 +348,23 @@ function detail(id, k = -1) {
       field("note", "Observações", i?.note) +
       btn("Salvar na sacola", "add(" + id + "," + k + ")", "gold", !p.active),
   );
+  if (!admin) productSheet(p, k);
 }
 function favorite(id, k) {
+  if (!admin) {
+    fav = fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id];
+    localStorage.fav = json(fav);
+    document.querySelector(".heartBtn").textContent = fav.includes(id)
+      ? "♥ Favorito"
+      : "♡ Favoritar";
+    storefront();
+    return;
+  }
   fav = fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id];
   localStorage.fav = json(fav);
   detail(id, k);
-  if(admin)list();else storefront();
+  if (admin) list();
+  else storefront();
 }
 function add(id, k) {
   let p = prod(id),
@@ -385,6 +397,10 @@ function add(id, k) {
   };
   changed();
   d.close();
+  if (!admin) {
+    notifyBag();
+    if (k >= 0) basket();
+  }
 }
 function changed() {
   token = key();
@@ -404,6 +420,7 @@ const line = (i) =>
   esc(i.note) +
   "</p>";
 function bag() {
+  if (!admin) return basket();
   show(
     "<h2>Sacola</h2>" +
       cart
@@ -784,6 +801,7 @@ function editProduct(id) {
       field("rank", "Ordem", p.rank) +
       field("low", "Alerta de estoque", p.low) +
       Object.entries({
+        featured: "Destacar na vitrine",
         active: "Disponível",
         web: "Cardápio",
         pos: "PDV",
@@ -830,7 +848,10 @@ function saveProduct() {
         low: +v("low"),
         groups: JSON.parse(v("groups")),
         ...Object.fromEntries(
-          ["active", "web", "pos", "block"].map((k) => [k, $("#" + k).checked]),
+          ["featured", "active", "web", "pos", "block"].map((k) => [
+            k,
+            $("#" + k).checked,
+          ]),
         ),
       },
     });

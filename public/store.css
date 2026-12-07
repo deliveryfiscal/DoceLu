@@ -398,3 +398,158 @@ nav .ico {
 .wordmark {
   font-size: clamp(20px, 6.5vw, 34px);
 }
+.store main {
+  padding-bottom: 180px;
+}
+.store .wordmark {
+  font-size: clamp(20px, 7vw, 36px);
+}
+.store .status button {
+  background: #f6e5cf;
+  padding: 8px 15px;
+  border-radius: 30px;
+}
+.strip {
+  display: flex;
+  overflow: auto;
+  gap: 12px;
+  padding: 5px 2px 15px;
+  scroll-snap-type: x proximity;
+}
+.strip .mini {
+  flex: 0 0 clamp(142px, 41%, 218px);
+  scroll-snap-align: start;
+}
+.store .mini img,
+.rowProduct img,
+.ribbon img {
+  filter: contrast(1.045) saturate(1.06) brightness(1.025);
+  background: #f4e5cf;
+}
+.store main .floating {
+  position: fixed;
+  bottom: calc(87px + env(safe-area-inset-bottom));
+  left: 6%;
+  width: 88%;
+  max-width: 500px;
+  right: 0;
+  margin: auto;
+  left: 0;
+  background: #103c2e;
+  color: white;
+  padding: 14px;
+  border-radius: 30px;
+  box-shadow: 0 4px 18px #0003;
+  z-index: 3;
+}
+.store button:active {
+  opacity: 0.8;
+}
+.store dialog {
+  border-radius: 26px;
+  color: #15352b;
+  padding: 20px;
+  max-height: 90dvh;
+  box-shadow: 0 16px 65px #00160c55;
+}
+.store dialog img {
+  border-radius: 18px;
+  object-fit: cover;
+  max-height: 34vh;
+  display: block;
+  margin: 10px auto;
+}
+.store dialog article img {
+  width: 78px;
+  height: 78px;
+  float: right;
+  margin: 0 0 8px 10px;
+}
+.store dialog article {
+  display: flow-root;
+}
+.store dialog label {
+  display: block;
+  margin: 13px 0;
+  font-weight: 600;
+}
+.store dialog label[hidden] {
+  display: none;
+}
+.store dialog input,
+.store dialog select {
+  background: white;
+  color: #123b30;
+  padding: 14px;
+  font-size: 16px;
+}
+.store dialog button {
+  background: #f6e7d5;
+  border: 0;
+  min-height: 44px;
+}
+.store dialog .gold {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  width: 100%;
+  background: linear-gradient(#ffda84, #efa634);
+  padding: 16px;
+  margin-top: 20px;
+  box-shadow: 0 0 0 7px #fff8ef;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+.stepper button {
+  width: 46px;
+  font-size: 22px;
+}
+.store dialog .heartBtn {
+  color: #95354a;
+}
+.store dialog b {
+  font-size: 19px;
+}
+.store .collections h2 {
+  margin-top: 24px;
+}
+.store .mini .copyItem {
+  flex: 1;
+  min-height: 76px;
+}
+.store .mini .cost {
+  margin-top: auto;
+}
+.store .mini .pname {
+  line-height: 1.25;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .store dialog[open],
+  .store .rows,
+  .store .banner {
+    animation: appear 0.2s ease-out;
+  }
+  .store button {
+    transition: opacity 0.15s;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0.35;
+      transform: translateY(5px);
+    }
+  }
+}
+.store img[src$="/46.webp"],.store img[src$="/48.webp"]{object-position:50% 42%;filter:contrast(1.08) saturate(.94) brightness(1.01)}
+.store img[src$="/83.webp"]{object-position:50% 58%;filter:contrast(1.06) brightness(1.08)}
+.store img[src$="/24.webp"]{object-position:50% 60%}
+.store img[src$="/18.webp"],.store img[src$="/17.webp"]{filter:brightness(1.09) contrast(1.04)}
+.store main:has(.floating){padding-bottom:200px}
+.store dialog .gold:disabled{opacity:1;background:#e6ded1;color:#655d53}
+.store .status button{border:1px solid #e7d4ba}
+.store .shortcuts .ico{stroke-width:1.55}
+@media(prefers-reduced-motion:no-preference){main:has(+dialog:not([open])):empty{animation:appear .4s}}
+.loading{padding:35vh 0;text-align:center;color:#113c2d;font:italic 23px Georgia;background:linear-gradient(#ead6ab,#ead6ab) center 44%/70px 3px no-repeat}
