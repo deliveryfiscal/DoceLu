@@ -10,7 +10,8 @@ const pool = process.env.DATABASE_URL
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json");
-  let db;
+  let db,
+    op = "";
   try {
     if (process.env.DOCE_SYNC_SECRET && req.method === "GET") {
       let id = new URL(req.url, "https://localhost").searchParams.get("image");
@@ -35,8 +36,9 @@ export default async function handler(req, res) {
         if (raw.length > 2000000) throw Error();
       }
     }
-    let b = req.body || JSON.parse(raw),
-      token = from === "1" ? readCookie(req.headers.cookie) : "",
+    let b = req.body || JSON.parse(raw);
+    op = String(b?.op || "").slice(0, 20);
+    let token = from === "1" ? readCookie(req.headers.cookie) : "",
       ip = String(
         req.headers["x-real-ip"] ||
           req.headers["x-forwarded-for"] ||
@@ -96,17 +98,22 @@ export default async function handler(req, res) {
   } catch (e) {
     if (db) await db.query("rollback").catch(() => {});
     res.statusCode = 400;
+    let shown =
+      e.constructor === Error &&
+      !e.code &&
+      e.message.length < 140 &&
+      /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
+        e.message,
+      );
+    // Erro interno não exibido ao usuário: registra nos logs do servidor
+    // (sem o corpo da requisição, que pode conter senha).
+    if (!shown)
+      console.error("api", op, e.constructor?.name, e.code || "", e.message);
     res.end(
       JSON.stringify({
-        error:
-          e.constructor === Error &&
-          !e.code &&
-          e.message.length < 140 &&
-          /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
-            e.message,
-          )
-            ? e.message
-            : "Operação recusada. Confira os dados e o acesso.",
+        error: shown
+          ? e.message
+          : "Operação recusada. Confira os dados e o acesso.",
       }),
     );
   } finally {
