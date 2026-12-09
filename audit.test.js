@@ -278,3 +278,55 @@ test("modo remoto reaplica após gravação concorrente sem duplicar", async () 
   assert.match(results[1].reason.message, /Estoque insuficiente/);
   assert.equal(state.products[0].stock, 0);
 });
+
+// Os scripts da vitrine e do painel compartilham o escopo global do navegador.
+// Uma função chamada history (ou outro nome nativo) substitui window.history
+// e quebra a navegação da vitrine.
+test("scripts públicos não sobrescrevem objetos nativos do navegador", async () => {
+  const { readFileSync } = await import("node:fs");
+  const native = new Set([
+    "history",
+    "location",
+    "name",
+    "status",
+    "open",
+    "close",
+    "print",
+    "top",
+    "parent",
+    "self",
+    "event",
+    "length",
+    "origin",
+    "screen",
+    "navigator",
+    "document",
+    "stop",
+    "find",
+    "focus",
+    "blur",
+    "alert",
+    "confirm",
+    "prompt",
+    "fetch",
+    "frames",
+    "opener",
+    "closed",
+    "scroll",
+    "crypto",
+    "performance",
+    "localStorage",
+    "sessionStorage",
+  ]);
+  for (const f of ["public/store.js", "public/shopping.js", "public/ui.js"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    const names = [
+      ...src.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm),
+    ].map((m) => m[1]);
+    assert.deepEqual(
+      names.filter((n) => native.has(n)),
+      [],
+      f,
+    );
+  }
+});

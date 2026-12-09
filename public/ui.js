@@ -575,7 +575,8 @@ function panel() {
         "date=v('start');end=v('end');filter=$('#filter')?v('filter'):'';channel=$('#channel')?v('channel'):'';draw()",
       );
   let past = page === "Pedidos" && date && date < day(Date.now()),
-    src = past || ["Relatórios", "Auditoria"].includes(page) ? history() : s;
+    src =
+      past || ["Relatórios", "Auditoria"].includes(page) ? loadHistory() : s;
   if (!src) html += "<p>Carregando histórico…</p>";
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
   if (page === "Pedidos")
@@ -666,7 +667,7 @@ function merged(src) {
   for (let o of s.orders) m.set(o.id, o);
   return [...m.values()].sort((a, b) => a.id - b.id);
 }
-function history() {
+function loadHistory() {
   let k = page + "|" + date + "|" + end;
   if (histKey === k) return hist;
   histKey = k;
