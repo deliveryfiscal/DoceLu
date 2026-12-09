@@ -46,11 +46,14 @@ export async function remote(b, token = "", ip = "") {
   // Gravação concorrente: relê e reaplica a operação sobre o estado novo.
   // A chave de idempotência e as validações do motor evitam duplicidade, e
   // operações que exigem a revisão da tela continuam sendo recusadas.
+  // Limite por tempo (8 s), não por tentativas: em picos com vários
+  // operadores, a operação espera a vez em vez de falhar.
+  const start = Date.now();
   for (let attempt = 1; ; attempt++)
     try {
       return await apply(b, token, ip);
     } catch (e) {
-      if (!e.conflict || attempt >= 8 || b.op === "setup") throw e;
+      if (!e.conflict || Date.now() - start > 8000 || b.op === "setup") throw e;
       await new Promise((ok) =>
         setTimeout(ok, Math.random() * Math.min(1500, 40 * 2 ** attempt)),
       );
