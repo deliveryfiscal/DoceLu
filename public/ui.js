@@ -109,6 +109,19 @@ async function refresh(force = false) {
       loginError = "Sessão encerrada. Entre novamente.";
       force = true;
     }
+    // Alerta de pedido novo antes de qualquer espera: toca mesmo com
+    // formulário aberto ou campo em digitação (a tela atualiza depois).
+    let top = a.orders.at(-1)?.id || 0;
+    if (admin && last != null && top > last) {
+      if (audio) {
+        let o = audio.createOscillator();
+        o.connect(audio.destination);
+        o.start();
+        o.stop(audio.currentTime + 0.38);
+      }
+      document.title = "● Novo pedido · Doce Lu";
+    }
+    last = Math.max(last ?? 0, top);
     if (
       !force &&
       (d.open ||
@@ -116,14 +129,7 @@ async function refresh(force = false) {
         a.rev === s?.rev)
     )
       return;
-    let top = a.orders.at(-1)?.id || 0;
-    if (audio && last != null && top > last) {
-      let o = audio.createOscillator();
-      o.connect(audio.destination);
-      o.start();
-      o.stop(audio.currentTime + 0.38);
-    }
-    last = top;
+    document.title = "Doce Lu Bistrô";
     s = a;
     h = s.shop;
     histKey = "";
