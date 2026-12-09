@@ -31,7 +31,7 @@ export function execute(s, b, u) {
         name &&
         name !== "Site" &&
         !roots().some((x) => x.name === name) &&
-        ["admin", "gerente", "cozinha", "caixa"].includes(role),
+        ["admin", "gerente", "cozinha", "caixa", "garcom"].includes(role),
     );
     s.staff ??= [];
     let old = s.staff.find((x) => x.name === name);

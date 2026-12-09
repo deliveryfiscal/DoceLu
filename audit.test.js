@@ -57,7 +57,12 @@ test("operações do caixa e da cozinha não falham por pedido novo", () => {
     () =>
       run(
         x,
-        { op: "stock", key: uuid(), rev: stale, id: 1, value: 3, reason: T },
+        {
+          op: "product",
+          key: uuid(),
+          rev: stale,
+          product: x.products[0],
+        },
         admin,
       ),
     /Dados atualizados/,
@@ -329,4 +334,22 @@ test("scripts públicos não sobrescrevem objetos nativos do navegador", async (
       f,
     );
   }
+});
+
+// Vitrine e painel carregam os três scripts no mesmo escopo: uma função com o
+// mesmo nome em dois arquivos substitui a outra em silêncio.
+test("scripts públicos não repetem nomes de funções entre si", async () => {
+  const { readFileSync } = await import("node:fs");
+  const seen = {};
+  for (const f of ["public/store.js", "public/shopping.js", "public/ui.js"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    for (const m of src.matchAll(
+      /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm,
+    ))
+      (seen[m[1]] ??= []).push(f);
+  }
+  assert.deepEqual(
+    Object.entries(seen).filter(([, a]) => a.length > 1),
+    [],
+  );
 });

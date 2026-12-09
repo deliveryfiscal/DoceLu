@@ -70,7 +70,11 @@ let s,
   end = "",
   fav = JSON.parse(localStorage.fav || "[]"),
   loginError = "",
-  revCheck = true;
+  revCheck = true,
+  // Mesa escolhida no mapa de mesas para o próximo lançamento no PDV.
+  tableSel = "",
+  lastNew,
+  lastReady;
 function save() {
   (admin ? sessionStorage : localStorage).setItem(
     "bag" + admin,
@@ -99,7 +103,7 @@ async function api(op, data = {}) {
 async function refresh(force = false) {
   try {
     // Sem mudanças no servidor, evita reler o documento completo.
-    if (!force && s && revCheck) {
+    if (!force && s && revCheck && admin) {
       let r = await api("rev").catch(() => (revCheck = false));
       if (r?.rev === s.rev) return;
     }
@@ -111,17 +115,31 @@ async function refresh(force = false) {
     }
     // Alerta de pedido novo antes de qualquer espera: toca mesmo com
     // formulário aberto ou campo em digitação (a tela atualiza depois).
-    let top = a.orders.at(-1)?.id || 0;
-    if (admin && last != null && top > last) {
-      if (audio) {
-        let o = audio.createOscillator();
-        o.connect(audio.destination);
-        o.start();
-        o.stop(audio.currentTime + 0.38);
-      }
-      document.title = "● Novo pedido · Doce Lu";
+    let top = a.orders.at(-1)?.id || 0,
+      count = (st) =>
+        a.orders.reduce(
+          (n, o) =>
+            n + (live(o) ? o.items.filter((i) => i.st === st).length : 0),
+          0,
+        ),
+      fresh = count("Novo"),
+      ready = a.role === "cozinha" ? 0 : count("Pronto"),
+      beep = (title) => {
+        if (audio) {
+          let o = audio.createOscillator();
+          o.connect(audio.destination);
+          o.start();
+          o.stop(audio.currentTime + 0.38);
+        }
+        document.title = title;
+      };
+    if (admin && last != null) {
+      if (top > last || fresh > lastNew) beep("● Novo pedido · Doce Lu");
+      if (ready > lastReady) beep("● Pronto para servir · Doce Lu");
     }
     last = Math.max(last ?? 0, top);
+    lastNew = fresh;
+    lastReady = ready;
     if (
       !force &&
       (d.open ||
@@ -132,6 +150,8 @@ async function refresh(force = false) {
     document.title = "Doce Lu Bistrô";
     s = a;
     h = s.shop;
+    if (s.role === "garcom" && !["Mesas", "PDV", "Caixa"].includes(page))
+      page = "Mesas";
     histKey = "";
     if (!admin) reconcile();
     if (admin || force) draw();
@@ -153,9 +173,12 @@ async function act(op, data) {
       cart = [];
       token = key();
       save();
-      page = admin ? "Pedidos" : "Loja";
+      page = admin ? (data.table ? "Mesas" : "Pedidos") : "Loja";
       if (!admin) success(r.id, data);
-      else alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
+      else if (data.table) {
+        tableSel = "";
+        notice(data.table + ": enviado para a cozinha");
+      } else alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
     }
     await refresh(true);
   } catch (e) {
@@ -199,16 +222,18 @@ function draw() {
     tabs =
       s.role === "cozinha"
         ? ["Pedidos"]
-        : [
-            "Pedidos",
-            "PDV",
-            "Mesas",
-            "Caixa",
-            "Clientes",
-            ...(mgr
-              ? ["Produtos", "Configurações", "Relatórios", "Auditoria"]
-              : []),
-          ];
+        : s.role === "garcom"
+          ? ["Mesas", "PDV", "Caixa"]
+          : [
+              "Pedidos",
+              "PDV",
+              "Mesas",
+              "Caixa",
+              "Clientes",
+              ...(mgr
+                ? ["Produtos", "Configurações", "Relatórios", "Auditoria"]
+                : []),
+            ];
   main.innerHTML = admin
     ? "<h2>" +
       esc(h.name) +
@@ -256,6 +281,13 @@ function draw() {
       "</aside><h2>" +
       (page === "Loja" ? "Nossas Delícias" : page) +
       "</h2>" +
+      (page === "PDV" && tableSel
+        ? '<p class="tablebar">Lançando para <b>' +
+          esc(tableSel) +
+          "</b>" +
+          btn("Trocar", "tableSel='';draw()") +
+          "</p>"
+        : "") +
       field("search", "Buscar produto", q, "search") +
       (page === "Produtos"
         ? btn("Novo produto", "editProduct(0)") +
@@ -267,7 +299,16 @@ function draw() {
         : btn("Início", "go('Loja')") +
           btn("♡ Favoritos", "go('Favoritos')") +
           btn("Loja", "info()")) +
-      btn("Sacola · " + money(sub()), "bag()", "gold") +
+      btn(
+        (page === "PDV" && tableSel ? tableSel : "Sacola") +
+          " · " +
+          money(sub()) +
+          (cart.length
+            ? " · " + cart.reduce((a, i) => a + i.qty, 0) + " item(ns)"
+            : ""),
+        "bag()",
+        "gold",
+      ) +
       "</nav>";
     $("#search").oninput = () => {
       q = v("search");
@@ -316,6 +357,7 @@ function list() {
       .sort((a, b) => a.rank - b.rank)
       .map(
         (p) =>
+          (page === "Produtos" ? '<div class="pitem">' : "") +
           '<button class="item" onclick="' +
           (page === "Produtos" ? "editProduct" : "detail") +
           "(" +
@@ -335,7 +377,14 @@ function list() {
               (p.stock ?? "livre") +
               (p.stock != null && p.stock <= p.low ? " · BAIXO" : "")
             : "") +
-          '</span><strong class="gold">+</strong></button>',
+          '</span><strong class="gold">+</strong></button>' +
+          (page === "Produtos"
+            ? btn(
+                p.active ? "Pausar" : "Reativar",
+                "toggleProduct(" + p.id + ")",
+                p.active ? "" : "gold",
+              ) + "</div>"
+            : ""),
       )
       .join("") || "Nenhum produto encontrado.";
 }
@@ -522,6 +571,7 @@ function bag() {
     $("#type").onchange = $("#zone").onchange = fees;
     fees();
   }
+  if (admin && tableSel && $("#table")) $("#table").value = tableSel;
 }
 function fees() {
   let a = v("type") === "Entrega",
@@ -599,20 +649,15 @@ function panel() {
         .map(card)
         .join("");
   if (page === "Mesas")
-    html +=
-      btn("Lançar na mesa pelo PDV", "go('PDV')") +
-      h.tables
-        .map(
-          (t) =>
-            "<article>" +
-            esc(t) +
-            (s.orders
-              .filter((o) => live(o) && o.table === t)
-              .map(card)
-              .join("") || " · Livre") +
-            "</article>",
-        )
-        .join("");
+    html += h.tables.length
+      ? "<p>Toque na mesa para lançar, servir, pedir a conta ou receber.</p>" +
+        '<div class="tables">' +
+        h.tables.map(tableTile).join("") +
+        "</div>" +
+        (s.cash.some((x) => x.who === s.who && !x.closed)
+          ? ""
+          : "<p>Seu caixa está fechado: abra em Caixa para receber nas mesas.</p>")
+      : "<p>Nenhuma mesa cadastrada. A gerência cadastra em Configurações.</p>";
   if (page === "Caixa")
     html +=
       (cash
@@ -651,10 +696,7 @@ function panel() {
             : "",
         )
         .join("");
-  if (page === "Configurações")
-    html +=
-      "Use sections para ordenar os títulos da vitrine, estimate para previsão, whatsapp com DDI e pixInstructions para instruções. Valores de bairros em centavos. Horários são informativos. Abertura manual. Métodos são nomes únicos, incluindo Dinheiro se aceito. Mesas são nomes em texto." +
-      btn("Editar loja", 'editor("shop",h)');
+  if (page === "Configurações") html += settings();
   if (page === "Configurações" && s.role === "admin")
     html += btn("Equipe", "team()");
   if (page === "Auditoria" && src?.log)
@@ -665,6 +707,7 @@ function panel() {
       pretty(report(src)) +
       btn("Exportar JSON", "download()");
   main.innerHTML += html;
+  if ($("#mode")) $("#mode").selectedIndex = h.auto ? 0 : h.open ? 1 : 2;
 }
 // Pedidos do período: histórico do servidor somado aos do documento atual
 // (estes prevalecem por estarem mais novos), sempre com os em andamento.
@@ -704,6 +747,7 @@ function card(o) {
     esc(o.table) +
     " · " +
     esc(o.status) +
+    (o.bill ? " · CONTA PEDIDA" : "") +
     "</b>" +
     esc(new Date(o.at).toLocaleString("pt-BR")) +
     " " +
@@ -714,7 +758,7 @@ function card(o) {
     esc(o.address) +
     " " +
     esc(o.when) +
-    o.items.map(line).join("") +
+    items(o) +
     (s.role === "cozinha"
       ? ""
       : "<b>" +
@@ -773,7 +817,7 @@ function receipt(id, k) {
       id +
       "</h2>" +
       [h.name, o.type, o.table, o.name, o.address, o.when].map(esc).join(" ") +
-      o.items.map(line).join("") +
+      (k ? o.items.map(line).join("") : items(o, true)) +
       (k
         ? "Entrega " +
           money(o.fee) +
@@ -878,7 +922,10 @@ function editor(op, x) {
 }
 function commitEdit(op) {
   try {
-    act(op, { [op]: JSON.parse(v("data")) });
+    act(op, {
+      [op]: JSON.parse(v("data")),
+      before: op === "shop" ? h : undefined,
+    });
   } catch {
     alert("JSON inválido");
   }
@@ -921,8 +968,9 @@ function editProduct(id) {
             "</label>",
         )
         .join("") +
-      '<p>Grupos em JSON com name, min, max e options (name, price em centavos, active).</p><textarea id="groups">' +
-      esc(json(p.groups)) +
+      "<p>Complementos: um grupo por linha, no formato <b>Nome (mín-máx): Opção, Opção +3,00</b>. Acrescente (indisponível) para pausar uma opção.</p>" +
+      '<textarea id="groups" rows="4" placeholder="Cobertura (1-1): Brigadeiro, Ninho +3,00">' +
+      esc(groupsText(p.groups)) +
       "</textarea>" +
       btn("Salvar produto", "saveProduct()", "gold") +
       (id
@@ -940,6 +988,7 @@ function editProduct(id) {
 function saveProduct() {
   try {
     act("product", {
+      before: editing.id ? editing : undefined,
       product: {
         ...editing,
         name: v("pn"),
@@ -949,7 +998,7 @@ function saveProduct() {
         photo: v("ph"),
         rank: +v("rank"),
         low: +v("low"),
-        groups: JSON.parse(v("groups")),
+        groups: parseGroups(v("groups")),
         ...Object.fromEntries(
           ["featured", "active", "web", "pos", "block"].map((k) => [
             k,
@@ -958,8 +1007,8 @@ function saveProduct() {
         ),
       },
     });
-  } catch {
-    alert("Confira os grupos");
+  } catch (e) {
+    alert(e.message || "Confira os complementos");
   }
 }
 function report(src = hist || s) {
@@ -1036,7 +1085,7 @@ function team() {
       "Use o mesmo nome para alterar o acesso. Senha vazia mantém a atual." +
       field("staffName", "Usuário") +
       field("staffPw", "Senha de 12 caracteres ou mais", "", "password") +
-      sel("staffRole", ["cozinha", "caixa", "gerente", "admin"]) +
+      sel("staffRole", ["garcom", "cozinha", "caixa", "gerente", "admin"]) +
       sel("enabled", ["Ativo", "Desativado"]) +
       btn(
         "Salvar acesso",
@@ -1094,3 +1143,301 @@ async function signIn() {
 }
 // Remove credenciais guardadas por versões anteriores do painel.
 sessionStorage.removeItem("doceAuth");
+
+// ---------- Mesas (garçom) ----------
+const tableOrder = (t) => s.orders.find((o) => live(o) && o.table === t),
+  minutes = (t) => Math.max(0, Math.round((Date.now() - Date.parse(t)) / 6e4));
+function tableTile(t, j) {
+  let o = tableOrder(t),
+    ready = o?.items.filter((i) => i.st === "Pronto").length,
+    kind = !o ? "free" : o.bill ? "bill" : ready ? "ready" : "busy";
+  return (
+    '<button class="table ' +
+    kind +
+    '" onclick="mesa(' +
+    j +
+    ')"><b>' +
+    esc(t) +
+    "</b>" +
+    (!o
+      ? "Livre"
+      : money(o.total) +
+        "<small>" +
+        minutes(o.at) +
+        " min · " +
+        esc(o.status) +
+        "</small>" +
+        (ready ? "<small>● " + ready + " pronto(s) para servir</small>" : "") +
+        (o.bill ? "<small>Conta pedida</small>" : "")) +
+    "</button>"
+  );
+}
+function openTable(t) {
+  tableSel = t;
+  d.open && d.close();
+  go("PDV");
+}
+function mesa(j) {
+  let t = h.tables[j],
+    o = tableOrder(t);
+  if (!o) return openTable(t);
+  let id = o.id,
+    staff = s.role !== "garcom",
+    ready = o.items.some((i) => i.st === "Pronto"),
+    cashOpen = s.cash.some((x) => x.who === s.who && !x.closed);
+  show(
+    "<h2>" +
+      esc(t) +
+      " · " +
+      money(o.total) +
+      "</h2><p>Pedido #" +
+      id +
+      " · aberta há " +
+      minutes(o.at) +
+      " min · " +
+      esc(o.status) +
+      (o.bill ? " · <b>Conta pedida</b>" : "") +
+      "</p>" +
+      o.items
+        .map(
+          (i, k) =>
+            line(i) +
+            "<small>" +
+            (i.round ? "Rodada " + i.round + " · " : "") +
+            esc(i.st || "") +
+            "</small>" +
+            (staff || (i.st === "Novo" && o.status === "Novo")
+              ? btn("Cancelar item", "voidItem(" + id + "," + k + ")")
+              : ""),
+        )
+        .join("") +
+      btn("+ Adicionar itens", "openTable(h.tables[" + j + "])", "gold") +
+      (ready ? btn("Servido ✓", "act('served',{id:" + id + "})", "gold") : "") +
+      (o.bill
+        ? btn("Imprimir pré-conta", "receipt(" + id + ",1)")
+        : btn(
+            "Pedir conta",
+            "act('bill',{id:" + id + "}).then(()=>receipt(" + id + ",1))",
+          )) +
+      btn("Transferir", "transfer(" + id + ")") +
+      (cashOpen
+        ? btn("Receber e fechar mesa", "pay(" + id + ")", "gold")
+        : "<p>Para receber, abra seu caixa.</p>" +
+          btn("Abrir meu caixa", "d.close();go('Caixa')")),
+  );
+}
+function voidItem(id, k) {
+  let i = order(id).items[k],
+    reason = prompt("Motivo para cancelar " + i.qty + " × " + i.name);
+  if (reason)
+    act("void", { id, index: k, name: i.name, reason: reason.trim() });
+}
+// Itens do pedido. Na mesa, a cozinha vê só a rodada pendente.
+function items(o, kitchen = s.role === "cozinha") {
+  let all = o.items,
+    pick = all;
+  if (kitchen && o.table && all.some((i) => i.st)) {
+    pick = all.filter((i) => i.st === "Novo");
+    if (!pick.length) pick = all.filter((i) => i.st === "Pronto");
+  }
+  return (
+    pick
+      .map(
+        (i) =>
+          line(i) +
+          (i.st
+            ? "<small>" +
+              (i.round > 1 ? "Rodada " + i.round + " · " : "") +
+              esc(i.st) +
+              "</small>"
+            : ""),
+      )
+      .join("") +
+    (pick.length < all.length
+      ? "<small>+ " +
+        (all.length - pick.length) +
+        " item(ns) de rodadas anteriores</small>"
+      : "")
+  );
+}
+
+// ---------- Cardápio ----------
+function toggleProduct(id) {
+  let p = prod(id);
+  act("avail", { id, active: !p.active });
+}
+const reais = (c) => (c / 100).toFixed(2).replace(".", ",");
+function groupsText(gs = []) {
+  return gs
+    .map(
+      (g) =>
+        g.name +
+        " (" +
+        g.min +
+        "-" +
+        g.max +
+        "): " +
+        g.options
+          .map(
+            (o) =>
+              o.name +
+              (o.price ? " +" + reais(o.price) : "") +
+              (o.active === false ? " (indisponível)" : ""),
+          )
+          .join(", "),
+    )
+    .join("\n");
+}
+function parseGroups(text) {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      let m = l.match(/^(.+?)\s*\((\d+)\s*-\s*(\d+)\)\s*:\s*(.+)$/);
+      if (!m) throw Error("Confira os complementos: " + l);
+      return {
+        name: m[1].trim(),
+        min: +m[2],
+        max: +m[3],
+        // Vírgula seguida de número é decimal do preço (+3,00), não separador.
+        options: m[4].split(/,(?!\d)/).map((x) => {
+          let off = /\(indispon[ií]vel\)/i.test(x),
+            y = x.replace(/\(indispon[ií]vel\)/i, "").trim(),
+            pm = y.match(/^(.*?)\s*\+\s*(\d+(?:[.,]\d{1,2})?)$/);
+          return {
+            name: (pm ? pm[1] : y).trim(),
+            price: pm
+              ? Math.round(parseFloat(pm[2].replace(",", ".")) * 100)
+              : 0,
+            ...(off ? { active: false } : {}),
+          };
+        }),
+      };
+    });
+}
+
+// ---------- Configurações ----------
+const weekdays = [
+  "Domingo",
+  "Segunda",
+  "Terça",
+  "Quarta",
+  "Quinta",
+  "Sexta",
+  "Sábado",
+];
+function settings() {
+  let w = h.week || ["", "", "", "", "", "", ""],
+    check = (k, t) =>
+      '<label><input type=checkbox id="' +
+      k +
+      '" ' +
+      (h[k] ? "checked" : "") +
+      ">" +
+      esc(t) +
+      "</label>";
+  return (
+    "<h3>Funcionamento</h3>" +
+    sel("mode", [
+      "Automático pelos horários",
+      "Aberta agora (manual)",
+      "Fechada (manual)",
+    ]) +
+    "<p>Horários de São Paulo. Vazio = fechado. Exemplo: 08:00-12:00, 14:00-18:00</p>" +
+    weekdays.map((t, i) => field("w" + i, t, w[i])).join("") +
+    "<h3>Atendimento</h3>" +
+    check("pickup", "Retirada no balcão") +
+    check("delivery", "Entrega") +
+    check("schedule", "Aceitar pedidos agendados") +
+    check(
+      "autoAccept",
+      "Aceitar pedidos do site automaticamente (vão direto para a cozinha)",
+    ) +
+    '<label>Bairros e taxas (um por linha: Centro = 5,00)<textarea id="zones" rows="3">' +
+    esc(
+      Object.entries(h.zones || {})
+        .map(([k, x]) => k + " = " + reais(x))
+        .join("\n"),
+    ) +
+    "</textarea></label>" +
+    field("estimate", "Tempo estimado (ex.: 30 a 45 min)", h.estimate) +
+    "<h3>Pagamentos e mesas</h3>" +
+    field(
+      "methods",
+      "Formas de pagamento (separadas por vírgula)",
+      (h.methods || []).join(", "),
+    ) +
+    field(
+      "pixInstructions",
+      "Instruções do Pix (chave e nome)",
+      h.pixInstructions,
+    ) +
+    field(
+      "tables",
+      "Mesas (separadas por vírgula)",
+      (h.tables || []).join(", "),
+    ) +
+    "<h3>Contato e vitrine</h3>" +
+    field("phone", "Telefone", h.phone) +
+    field("whatsapp", "WhatsApp com DDI (ex.: 5511999999999)", h.whatsapp) +
+    field("address", "Endereço", h.address) +
+    field("message", "Aviso na vitrine", h.message) +
+    btn("Salvar configurações", "saveSettings()", "gold") +
+    btn("Configuração avançada (JSON)", 'editor("shop",h)')
+  );
+}
+function saveSettings() {
+  try {
+    let list = (k) =>
+        v(k)
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      week = weekdays.map((_, i) => v("w" + i)),
+      mode = $("#mode").selectedIndex,
+      zones = Object.fromEntries(
+        v("zones")
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((l) => {
+            let m = l.match(/^(.+?)\s*=\s*(\d+(?:[.,]\d{1,2})?)$/);
+            if (!m) throw Error("Confira o bairro: " + l);
+            return [
+              m[1].trim(),
+              Math.round(parseFloat(m[2].replace(",", ".")) * 100),
+            ];
+          }),
+      ),
+      shop = {
+        ...h,
+        auto: mode === 0,
+        open: mode === 1,
+        week,
+        hours: week.some(Boolean)
+          ? weekdays
+              .map((t, i) => (week[i] ? t.slice(0, 3) + " " + week[i] : ""))
+              .filter(Boolean)
+              .join(" · ")
+          : h.hours,
+        zones,
+        methods: list("methods"),
+        tables: list("tables"),
+      };
+    for (let k of ["pickup", "delivery", "schedule", "autoAccept"])
+      shop[k] = $("#" + k).checked;
+    for (let k of [
+      "estimate",
+      "pixInstructions",
+      "phone",
+      "whatsapp",
+      "address",
+      "message",
+    ])
+      shop[k] = v(k);
+    act("shop", { shop, before: h });
+  } catch (e) {
+    alert(e.message);
+  }
+}

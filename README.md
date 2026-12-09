@@ -2,9 +2,9 @@
 
 Node 24, JavaScript, API Vercel e PostgreSQL. Execute npm ci, npm test e npm start. Abra http://127.0.0.1:3000 e /painel. Sem DATABASE_URL o servidor local usa state.json em processo único. Na Vercel sem banco somente a consulta pública funciona.
 
-Em projeto Supabase dedicado e confirmado, aplique schema.sql uma vez. Configure DATABASE_URL no servidor com conexão TLS ao pool PostgreSQL e acesso à tabela privada. Configure STAFF como lista JSON de objetos com name único, password forte e role (admin, gerente, caixa ou cozinha). Guarde apenas nas variáveis protegidas. Republique na Vercel com preset Other, pasta public e função api/index.js. A primeira gravação inicializa o catálogo. Não use dados reais antes da homologação.
+Em projeto Supabase dedicado e confirmado, aplique schema.sql uma vez. Configure DATABASE_URL no servidor com conexão TLS ao pool PostgreSQL e acesso à tabela privada. Configure STAFF como lista JSON de objetos com name único, password forte e role (admin, gerente, caixa, garcom ou cozinha). Guarde apenas nas variáveis protegidas. Republique na Vercel com preset Other, pasta public e função api/index.js. A primeira gravação inicializa o catálogo. Não use dados reais antes da homologação.
 
-No painel, revise Configurações. open controla abertura manual. hours é informativo. pickup, delivery e schedule vêm desligados. zones associa bairro a centavos. methods contém os nomes dos meios aceitos. Use Dinheiro para conciliação física. tables contém nomes únicos. Revise produtos, complementos e saldos antes da abertura. Habilite som no navegador. Abra um caixa por operador. A mesa abre no primeiro lançamento e fecha no recebimento integral. Valide a divisão proposta com a loja. Permite combinar meios e mover linhas inteiras entre mesas. Falta divisão individual por pessoa ou fração. A pré-conta não recebe valores.
+No painel, revise Configurações (formulário; o JSON fica em Configuração avançada). Modo Automático abre e fecha pelos horários de cada dia (hora de São Paulo, ex. 08:00-12:00, 14:00-18:00); Aberta/Fechada manual usa open. hours é gerado a partir dos horários. pickup, delivery e schedule vêm desligados. zones associa bairro a centavos. methods contém os nomes dos meios aceitos. Use Dinheiro para conciliação física. tables contém nomes únicos. Revise produtos, complementos e saldos antes da abertura. Habilite som no navegador. Abra um caixa por operador. A mesa abre no primeiro lançamento e fecha no recebimento integral. Valide a divisão proposta com a loja. Permite combinar meios e mover linhas inteiras entre mesas. Falta divisão individual por pessoa ou fração. A pré-conta não recebe valores.
 
 Cartão exige conferência manual. Impressão pelo navegador. Validar papel, driver e conexão antes de instalar agente Windows. Não há emissão fiscal.
 
@@ -33,14 +33,18 @@ Para reproduzir em outro projeto vazio, substitua HASH_PLACEHOLDER no modelo rem
 ## Regras operacionais revisadas na auditoria
 
 - Pedidos simultâneos são reaplicados automaticamente no servidor; o segundo comprador do último item recebe "Estoque insuficiente".
-- Status, recebimento, caixa e clientes não exigem a tela atualizada; produtos, estoque, configurações, equipe e transferência continuam protegidos contra sobrescrita.
+- Status, recebimento, caixa, estoque e clientes não exigem a tela atualizada. Produto e configurações comparam só o registro editado: pedidos chegando não bloqueiam a edição, mas duas pessoas editando o mesmo produto ou a loja recebem "Dados atualizados". Equipe e transferência continuam exigindo a tela atualizada.
 - Pedido de balcão, retirada ou entrega pago antes do preparo continua na fila da cozinha até ser marcado Pronto e Finalizado. Mesa fecha no recebimento. Pedido pago não é cancelado pelo painel (estorno é manual).
+- Garçom (perfil garcom): vê Mesas, PDV e Caixa. Toca na mesa livre para lançar; na ocupada vê itens por rodada, adiciona itens, marca Servido, pede a conta (imprime pré-conta), transfere e recebe no próprio caixa. Não vê clientes nem cancela pedidos inteiros. Cancela item só antes da cozinha aceitar, com motivo; depois disso, caixa ou gerência.
+- Mesas: cada lançamento é uma rodada. A cozinha vê só a rodada nova (e o resumo das anteriores). Pronto acende a mesa e toca alerta para o salão; Servido limpa o alerta. Cores: branca livre, bege ocupada, amarela pronto para servir, verde conta pedida.
+- Pedidos do site podem ser aceitos automaticamente (Aceitar pedidos do site automaticamente) e vão direto para a cozinha.
+- Cardápio: Pausar/Reativar em um toque na lista de produtos. Complementos em texto, um grupo por linha: Nome (mín-máx): Opção, Opção +3,00, Opção (indisponível).
 - Limites: nome 80, telefone 25, endereço 200, observação 200 caracteres, 60 linhas por pedido e 999 unidades por linha.
 - O administrador não pode desativar nem rebaixar o próprio acesso.
 - Sessão do painel: cookie doce_session HttpOnly, SameSite=Strict, Secure na Vercel, caminho /api, validade de 12 horas, assinado com HMAC (SESSION_SECRET ou, na falta, DOCE_SYNC_SECRET). Usuário e senha não ficam no navegador. Trocar a senha ou desativar o operador encerra as sessões dele. Sair apaga o cookie. A vitrine nunca usa a sessão.
 - Tentativas de login: 5 erros por usuário e endereço IP em 15 minutos bloqueiam por 15 minutos; 30 erros por usuário ou por IP também bloqueiam. A contagem fica em doce_private.login_attempts, compartilhada por todas as instâncias da Vercel. Login correto zera o contador do usuário naquele IP.
 - A função da API roda em gru1 (São Paulo), mesma região do banco (vercel.json). Conflitos de gravação simultânea são repetidos automaticamente por até 8 segundos.
-- O som de pedido novo toca mesmo com formulário aberto ou campo em digitação; o título da aba mostra "● Novo pedido" até a tela atualizar.
+- O som toca em pedido novo, nova rodada de mesa e item pronto (salão), mesmo com formulário aberto ou campo em digitação; o título da aba mostra "● Novo pedido" ou "● Pronto para servir" até a tela atualizar.
 - Erros internos não exibidos ao usuário ficam nos logs da função na Vercel (sem o corpo da requisição).
 - Capacidade medida em ambiente isolado (documento ativo estável em cerca de 0,4 MB com 1 mil a 20 mil pedidos no histórico): 5 operadores e pedidos do site por 30 s sem falhas. Rajadas de dezenas de gravações no mesmo segundo ainda podem pedir para refazer a operação.
 - Testes: npm test (motor, sessão, arquivo e regressões da auditoria).

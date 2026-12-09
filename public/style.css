@@ -203,3 +203,68 @@ textarea {
     background: white;
   }
 }
+/* Mapa de mesas */
+.tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.table {
+  min-height: 108px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+}
+.table,
+.table:hover {
+  color: #143729;
+  filter: none;
+}
+.table:hover {
+  outline: 3px solid #d5a14d;
+}
+.table b {
+  margin: 0;
+  font-size: 1.15em;
+}
+.table.free {
+  background: #fffdf8;
+}
+.table.busy {
+  background: #ffe7c2;
+}
+.table.ready {
+  background: #ffd166;
+  border: 2px solid #b26b00;
+}
+.table.bill {
+  background: #cfe8da;
+  border: 2px solid #095038;
+}
+.table small {
+  color: inherit;
+}
+.tablebar {
+  background: #114631;
+  color: white;
+  padding: 8px 12px;
+  border-radius: 14px;
+}
+.tablebar b {
+  display: inline;
+  color: #ffd680;
+}
+.pitem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pitem .item {
+  flex: 1;
+  min-width: 0;
+}
+h3 {
+  margin: 18px 0 4px;
+}

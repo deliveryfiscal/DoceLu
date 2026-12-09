@@ -33,6 +33,30 @@ export const closed = ["Cancelado", "Finalizado", "Transferido"],
   KEEP_DAYS = 1,
   spDay = (t) =>
     new Date(t).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+// Loja aberta agora: manual (open) ou automática pelos horários da semana
+// (week[0] = domingo … week[6] = sábado, "08:00-12:00, 14:00-18:00").
+export function openNow(shop, now = Date.now()) {
+  if (!shop.auto) return !!shop.open;
+  let p = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Sao_Paulo",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(now)
+        .map((x) => [x.type, x.value]),
+    ),
+    d = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday),
+    t = p.hour + ":" + p.minute;
+  return String(shop.week?.[d] || "")
+    .split(",")
+    .some((r) => {
+      let [a, z] = r.trim().split("-");
+      return a && z && t >= a && t < z;
+    });
+}
 // Próximo número de pedido. Independe do tamanho da lista, que diminui
 // quando pedidos antigos vão para o histórico.
 export function nextId(s) {
@@ -131,13 +155,21 @@ const num = (x) => {
 // Operações que dependem da tela atual do operador e exigem a revisão vigente.
 // As demais validam o próprio estado (pago, cancelado, estoque) e podem ser
 // repetidas sobre dados novos sem sobrescrever alterações de outra pessoa.
-export const guarded = ["shop", "product", "stock", "transfer"];
+export const guarded = ["shop", "product", "transfer"];
+// Produto e configurações podem enviar "before" (como estavam na tela). Aí a
+// conferência é só daquele registro: pedidos chegando não invalidam a edição,
+// mas a alteração de outra pessoa no mesmo produto ou na loja, sim.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  bare = (p) => p && { ...p, stock: undefined };
 export function run(s, b, user) {
   let { op, id } = b,
     role = user?.role,
     who = user?.name || "Site",
     manager = ["admin", "gerente"].includes(role),
-    sell = manager || role === "caixa",
+    // Caixa e gerência cancelam pedidos e cuidam de clientes; o garçom
+    // atende mesas, recebe no próprio caixa e lança itens.
+    cashier = manager || role === "caixa",
+    sell = cashier || role === "garcom",
     cook = sell || role === "cozinha",
     shop = s.shop,
     at = new Date().toISOString(),
@@ -189,7 +221,7 @@ export function run(s, b, user) {
   }
   if (op === "read")
     return {
-      shop,
+      shop: { ...shop, open: openNow(shop) },
       rev: s.rev,
       role,
       who,
@@ -232,14 +264,24 @@ export function run(s, b, user) {
           )
         : [],
       cash: manager ? s.cash : sell ? s.cash.filter((x) => x.who === who) : [],
-      clients: sell ? s.clients : [],
+      clients: cashier ? s.clients : [],
       log: manager ? s.log.slice(-500) : [],
     };
   check(/^[a-f0-9-]{36}$/.test(b.key));
   let key = who + "/" + b.key;
   if (s.seen[key]) return s.seen[key];
   check(
-    !guarded.includes(op) || b.rev === s.rev,
+    !guarded.includes(op) ||
+      b.rev === s.rev ||
+      (op === "shop" &&
+        b.before &&
+        same(b.before, { ...shop, open: openNow(shop) })) ||
+      (op === "product" &&
+        b.before &&
+        same(
+          bare(b.before),
+          bare(s.products.find((x) => x.id === b.before.id)),
+        )),
     "Dados atualizados. Reabra a operação.",
   );
   if (b.reason != null) b.reason = text(b.reason, 200, "Motivo muito longo");
@@ -261,6 +303,28 @@ export function run(s, b, user) {
           typeof n[k] === "boolean",
           "Confira " + k + ": use true ou false",
         );
+      for (let k of ["auto", "autoAccept"])
+        check(
+          n[k] == null || typeof n[k] === "boolean",
+          "Confira " + k + ": use true ou false",
+        );
+      check(
+        n.week == null ||
+          (Array.isArray(n.week) &&
+            n.week.length === 7 &&
+            n.week.every(
+              (x) =>
+                typeof x === "string" &&
+                /^(\s*[0-2]\d:[0-5]\d\s*-\s*[0-2]\d:[0-5]\d\s*)?(,\s*[0-2]\d:[0-5]\d\s*-\s*[0-2]\d:[0-5]\d\s*)*$/.test(
+                  x,
+                ),
+            )),
+        "Confira os horários: use 08:00-18:00",
+      );
+      check(
+        !n.auto || n.week?.some((x) => x.trim()),
+        "Informe ao menos um horário para abrir automaticamente",
+      );
       for (let k of [
         "name",
         "logo",
@@ -347,7 +411,7 @@ export function run(s, b, user) {
       break;
     }
     case "client": {
-      check(sell && b.client && typeof b.client === "object");
+      check(cashier && b.client && typeof b.client === "object");
       let c = {
         name: text(b.client.name, 80, "Confira o nome"),
         phone: text(b.client.phone, 25, "Confira o telefone"),
@@ -397,7 +461,8 @@ export function run(s, b, user) {
         fee = 0;
       if (web) {
         check(
-          (shop.open || (shop.schedule && Date.parse(b.when) > Date.now())) &&
+          (openNow(shop) ||
+            (shop.schedule && Date.parse(b.when) > Date.now())) &&
             (delivery ? shop.delivery : type === "Retirada" && shop.pickup),
           "Atendimento indisponível",
         );
@@ -463,12 +528,18 @@ export function run(s, b, user) {
       check(items.length);
       if (type === "Mesa") {
         check(shop.tables.includes(b.table));
+        // Cada lançamento na mesa é uma rodada: a cozinha vê só o que é novo
+        // e o garçom vê o que está pronto para servir.
+        for (let i of items) Object.assign(i, { st: "Novo", round: 1 });
         let t = s.orders.find(
           (x) =>
             x.table === b.table &&
             !["Cancelado", "Finalizado", "Transferido"].includes(x.status),
         );
         if (t) {
+          let r = Math.max(0, ...t.items.map((i) => i.round || 1)) + 1;
+          for (let i of items) i.round = r;
+          delete t.bill;
           t.items.push(...items);
           t.total = total(t);
           t.status = "Novo";
@@ -492,7 +563,7 @@ export function run(s, b, user) {
         fee,
         extra: 0,
         discount: 0,
-        status: "Novo",
+        status: web && shop.autoAccept ? "Aceito" : "Novo",
         history: [],
       };
       o.total = num(total(o));
@@ -569,10 +640,12 @@ export function run(s, b, user) {
           ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
         ].includes(b.status) ||
           (o.paid && b.status === "Finalizado") ||
-          (sell && !o.paid && b.status === "Cancelado" && b.reason),
+          (cashier && !o.paid && b.status === "Cancelado" && b.reason),
         "Confira a situação. Pedido pago não pode ser cancelado aqui.",
       );
       o.status = b.status;
+      if (o.status === "Pronto")
+        for (let i of o.items) if (i.st === "Novo") i.st = "Pronto";
       if (o.status === "Cancelado")
         for (let i of o.items)
           stock(
@@ -611,6 +684,62 @@ export function run(s, b, user) {
         o.status = "Finalizado";
       cash.moves.push({ id, at, pay: b.pay });
       break;
+    case "served": {
+      // Garçom confirma que levou à mesa o que a cozinha deixou pronto.
+      check(
+        cook && o?.table && !closed.includes(o.status),
+        "Mesa não encontrada ou já fechada",
+      );
+      let n = 0;
+      o.items.forEach((i, k) => {
+        if (i.st === "Pronto" && (b.index == null || num(b.index) === k)) {
+          i.st = "Entregue";
+          n++;
+        }
+      });
+      check(n, "Nada pronto para servir");
+      break;
+    }
+    case "bill":
+      // Conta pedida: aparece destacada para o caixa e para os garçons.
+      check(
+        sell && o?.table && !o.paid && !closed.includes(o.status),
+        "Mesa não encontrada ou já fechada",
+      );
+      if (b.on === false) delete o.bill;
+      else o.bill = at;
+      break;
+    case "void": {
+      // Cancela um item da conta, com motivo. O garçom só cancela o que a
+      // cozinha ainda não aceitou; caixa e gerência, qualquer item não pago.
+      check(
+        sell && o && !o.paid && !closed.includes(o.status),
+        "Pedido não encontrado ou já encerrado",
+      );
+      let k = num(b.index),
+        i = o.items[k];
+      check(i && i.name === b.name, "Dados atualizados. Reabra a operação.");
+      check(b.reason, "Informe o motivo");
+      check(
+        cashier || (i.st === "Novo" && o.status === "Novo"),
+        "Item já está na cozinha. Peça ao caixa ou à gerência.",
+      );
+      o.items.splice(k, 1);
+      let p = s.products.find((x) => x.id === i.id);
+      if (p) stock(p, i.qty);
+      b.reason = b.reason + " · " + i.qty + " × " + i.name;
+      o.total = num(total(o));
+      if (!o.items.length) o.status = "Cancelado";
+      break;
+    }
+    case "avail": {
+      // Pausar/reativar produto com um toque (não altera outros campos).
+      check(manager);
+      let p = s.products.find((x) => x.id === id);
+      check(p && typeof b.active === "boolean");
+      p.active = b.active;
+      break;
+    }
     default:
       check(false);
   }
