@@ -247,6 +247,8 @@ function results() {
       "</p>";
 }
 function storefront() {
+  if (page === "Checkout") return checkoutView();
+  main.oninput = main.onchange = null;
   document.body.classList.add("store");
   let first = page === "Loja",
     count = cart.reduce((a, i) => a + i.qty, 0),

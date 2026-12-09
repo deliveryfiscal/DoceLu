@@ -478,3 +478,35 @@ test("garçom não consulta clientes por telefone nem vê contato dos pedidos", 
     "11900000000",
   );
 });
+
+test("observação do pedido chega à cozinha", () => {
+  let s = state();
+  run(s, {
+    op: "order",
+    key: uuid(),
+    type: "Retirada",
+    method: "Pix",
+    name: T,
+    phone: "11900000000",
+    note: "Sem açúcar",
+    items: [item(s, 25)],
+  });
+  assert.equal(
+    run(s, { op: "read" }, { name: "Coz", role: "cozinha" }).orders[0].note,
+    "Sem açúcar",
+  );
+  assert.throws(
+    () =>
+      run(s, {
+        op: "order",
+        key: uuid(),
+        type: "Retirada",
+        method: "Pix",
+        name: T,
+        phone: "11900000000",
+        note: "x".repeat(201),
+        items: [item(s, 25)],
+      }),
+    /Observação muito longa/,
+  );
+});

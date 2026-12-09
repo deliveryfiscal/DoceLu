@@ -767,6 +767,7 @@ function card(o) {
         .join(" · "),
     ) +
     "</small>" +
+    (o.note ? '<p class="onote">Obs.: ' + esc(o.note) + "</p>" : "") +
     items(o) +
     (s.role === "cozinha"
       ? ""
@@ -843,6 +844,7 @@ function receipt(id, k) {
           .join(" · "),
       ) +
       "</p>" +
+      (o.note ? "<p><b>Obs.: " + esc(o.note) + "</b></p>" : "") +
       (k ? o.items.map(line).join("") : items(o, true)) +
       (k
         ? "Entrega " +

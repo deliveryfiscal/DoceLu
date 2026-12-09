@@ -273,6 +273,7 @@ export function run(s, b, user) {
                     items,
                     status,
                     paid,
+                    note,
                   }) => ({
                     id,
                     at,
@@ -283,6 +284,7 @@ export function run(s, b, user) {
                     items,
                     status,
                     paid,
+                    note,
                   }))(x),
           )
         : [],
@@ -583,6 +585,7 @@ export function run(s, b, user) {
         phone: String(b.phone || ""),
         address: delivery ? b.address + " " + b.zone : "",
         method: web ? b.method : "",
+        note: text(b.note, 200, "Observação muito longa"),
         when: web ? b.when : "",
         fee,
         extra: 0,
