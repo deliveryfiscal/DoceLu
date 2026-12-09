@@ -11,7 +11,7 @@ Cartão exige conferência manual. Impressão pelo navegador. Validar papel, dri
 Limites de homologação
 
 - Dados em um documento JSON sob bloqueio transacional. Separar tabelas, paginar histórico e testar concorrência e recuperação antes de produção.
-- Banco privado bloqueia acesso direto dos clientes. Perfis fixos no servidor, somente admin gerencia a equipe. Faltam Supabase Auth, permissões granulares no banco, limitação de tentativas e sessões com expiração.
+- Banco privado bloqueia acesso direto dos clientes. Perfis fixos no servidor, somente admin gerencia a equipe. Sessão por cookie assinado com expiração e limite de tentativas compartilhado no banco (ver abaixo). Faltam Supabase Auth e permissões granulares no banco.
 - Configuração e grupos usam JSON. Fotos por URL. Faltam gestão independente de categorias e preferências de impressora.
 - Atualização do painel a cada oito segundos pode aguardar fechamento do formulário. Validar alertas físicos, agendamento, impressão e pagamentos. Não há aprovação automática.
 - Para repetir o teste Chromium Linux use servidor isolado com loja fechada e operador Teste admin cuja senha seja TEST_PASS. Execute node browser.mjs. O teste lança pedido local.
@@ -21,6 +21,8 @@ Em Configurações → Equipe, o administrador cadastra operadores com senha ind
 ## Implantação atual na Vercel
 
 A produção usa remote.js com SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e DOCE_SYNC_SECRET restritos ao servidor. Este modo tem precedência sobre DATABASE_URL. O banco mantém um documento de operação privado com controle de revisão para impedir sobrescrita concorrente. Fotos novas ficam em doce_private.photos e são servidas pela API. As fotos iniciais estão no Git. A consulta do cardápio lê apenas configuração, catálogo e revisão.
+
+Após rev.sql, aplique archive.sql uma vez (idempotente; mantém o hash do segredo existente). Ele cria orders_archive, log_archive, cash_archive e login_attempts e recria doce_sync com histórico e limite de tentativas. Cada gravação move para o arquivo, na mesma transação, pedidos encerrados (Finalizado ou Cancelado) e caixas fechados com mais de 1 dia, e auditoria antiga (preservando as 200 entradas mais recentes). Pedidos em andamento ficam sempre no documento. Relatórios, Auditoria, Pedidos de datas passadas e o histórico do cliente consultam documento e arquivo juntos (até 400 dias por consulta). O acompanhamento do cliente continua funcionando para pedidos arquivados e a numeração continua sequencial.
 
 Após tracking.sql, aplique rev.sql uma vez (somente acrescenta a consulta leve de revisão usada pela atualização automática; sem ele o painel continua funcionando, relendo o documento completo).
 
@@ -35,5 +37,6 @@ Para reproduzir em outro projeto vazio, substitua HASH_PLACEHOLDER no modelo rem
 - Pedido de balcão, retirada ou entrega pago antes do preparo continua na fila da cozinha até ser marcado Pronto e Finalizado. Mesa fecha no recebimento. Pedido pago não é cancelado pelo painel (estorno é manual).
 - Limites: nome 80, telefone 25, endereço 200, observação 200 caracteres, 60 linhas por pedido e 999 unidades por linha.
 - O administrador não pode desativar nem rebaixar o próprio acesso.
-- O acesso ao painel fica salvo somente na aba aberta; Sair ou fechar a aba encerra.
+- Sessão do painel: cookie doce_session HttpOnly, SameSite=Strict, Secure na Vercel, caminho /api, validade de 12 horas, assinado com HMAC (SESSION_SECRET ou, na falta, DOCE_SYNC_SECRET). Usuário e senha não ficam no navegador. Trocar a senha ou desativar o operador encerra as sessões dele. Sair apaga o cookie. A vitrine nunca usa a sessão.
+- Tentativas de login: 5 erros por usuário e endereço IP em 15 minutos bloqueiam por 15 minutos; 30 erros por usuário ou por IP também bloqueiam. A contagem fica em doce_private.login_attempts, compartilhada por todas as instâncias da Vercel. Login correto zera o contador do usuário naquele IP.
 - Testes: npm test (motor e regressões da auditoria em audit.test.js).

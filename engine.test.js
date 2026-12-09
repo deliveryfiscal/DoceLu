@@ -81,7 +81,8 @@ test("preço, disponibilidade e balcão", () => {
   call("pay", { id, discount: 0, extra: 0, pay: { Pix: 3000 } }, counter);
   assert.equal(s.orders.at(-1).total, 3000);
 });
-import { execute, login } from "./management.js";
+import { execute } from "./management.js";
+import { authenticate } from "./auth.js";
 test("reimportação sem duplicação e acesso revogável", () => {
   let x = initial(),
     csv = fs.readFileSync("original.csv", "utf8");
@@ -94,8 +95,6 @@ test("reimportação sem duplicação e acesso revogável", () => {
   assert.equal(x.products.length, 86);
   assert.equal(x.products[0].price, 2000);
   let password = crypto.randomUUID(),
-    header =
-      "Bearer " + encodeURIComponent(JSON.stringify(["Teste B", password])),
     b = {
       op: "staff",
       name: "Teste B",
@@ -104,9 +103,9 @@ test("reimportação sem duplicação e acesso revogável", () => {
       enabled: true,
     };
   execute(x, { ...b, rev: x.rev }, admin);
-  assert.equal(login(x, header).role, "caixa");
+  assert.equal(authenticate(x, "Teste B", password).role, "caixa");
   execute(x, { ...b, enabled: false, rev: x.rev }, admin);
-  assert.throws(() => login(x, header));
+  assert.throws(() => authenticate(x, "Teste B", password));
 });
 test("histórico exige chave do pedido e omite telefone", () => {
   let x = initial(),

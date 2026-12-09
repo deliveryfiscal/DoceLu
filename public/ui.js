@@ -49,9 +49,10 @@ const $ = (x) => document.querySelector(x),
   key = () => crypto.randomUUID();
 let s,
   h,
-  // Acesso mantido somente nesta aba: recarregar não desconecta o operador,
-  // fechar a aba ou tocar em Sair encerra.
-  auth = (admin && sessionStorage.getItem("doceAuth")) || "",
+  // Histórico consultado no servidor (períodos, auditoria, cliente).
+  hist = null,
+  histKey = "",
+  extra = [],
   page = admin ? "Pedidos" : "Loja",
   cat = "",
   q = "",
@@ -82,8 +83,8 @@ async function api(op, data = {}) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Doce": "1",
-      ...(auth ? { Authorization: "Bearer " + auth } : {}),
+      // Painel usa a sessão (cookie HttpOnly); a vitrine nunca usa.
+      "X-Doce": admin ? "1" : "site",
     },
     body: JSON.stringify({ op, rev: s?.rev, key: key(), ...data }),
   }).catch(() => {
@@ -102,16 +103,12 @@ async function refresh(force = false) {
       let r = await api("rev").catch(() => (revCheck = false));
       if (r?.rev === s.rev) return;
     }
-    let a = await api("read").catch((e) => {
-      // Senha errada ou acesso desativado: volta ao formulário de entrada.
-      if (auth && e.message === "Acesso inválido") {
-        auth = "";
-        sessionStorage.removeItem("doceAuth");
-        loginError = e.message;
-        return api("read");
-      }
-      throw e;
-    });
+    let a = await api("read");
+    // Sessão vencida, desativada ou com senha trocada: volta à entrada.
+    if (admin && a.expired && !a.role) {
+      loginError = "Sessão encerrada. Entre novamente.";
+      force = true;
+    }
     if (
       !force &&
       (d.open ||
@@ -129,7 +126,7 @@ async function refresh(force = false) {
     last = top;
     s = a;
     h = s.shop;
-    if (admin && auth && s.role) sessionStorage.setItem("doceAuth", auth);
+    histKey = "";
     if (!admin) reconcile();
     if (admin || force) draw();
     else redraw();
@@ -160,7 +157,11 @@ async function act(op, data) {
     else notice(e.message);
     // Dados mudaram no servidor: recarrega para o operador refazer com a
     // situação atual, e para o cliente ver preços, taxas e disponibilidade.
-    if (/^(Dados|Preço|Produto|Estoque|Atendimento)/.test(e.message)) {
+    if (
+      /^(Dados|Preço|Produto|Estoque|Atendimento|Acesso expirado)/.test(
+        e.message,
+      )
+    ) {
       if (admin) d.close();
       busy = false;
       await refresh(true);
@@ -185,11 +186,7 @@ function draw() {
       btn("Primeiro acesso", "setupForm()") +
       field("user", "Usuário") +
       field("pass", "Senha", "", "password") +
-      btn(
-        "Entrar",
-        "loginError='';auth=encodeURIComponent(JSON.stringify([v('user'),v('pass')]));refresh(true)",
-        "gold",
-      );
+      btn("Entrar", "signIn()", "gold");
     return;
   }
   let mgr = ["admin", "gerente"].includes(s.role),
@@ -215,7 +212,7 @@ function draw() {
       tabs
         .map((t) => btn(t, "go('" + t + "')", page === t ? "on" : ""))
         .join("") +
-      btn("Sair", "sessionStorage.removeItem('doceAuth');location.reload()")
+      btn("Sair", "api('logout').finally(()=>location.reload())")
     : "<header>" +
       btn("☰", "info()") +
       '<img src="' +
@@ -555,7 +552,8 @@ const day = (t) =>
     new Date(t).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }),
   period = (t) => (!date || day(t) >= date) && (!end || day(t) <= end),
   live = (o) => !["Finalizado", "Cancelado", "Transferido"].includes(o.status),
-  order = (id) => s.orders.find((o) => o.id === id),
+  order = (id) =>
+    s.orders.find((o) => o.id === id) || extra.find((o) => o.id === id),
   pretty = (x) => "<pre>" + esc(json(x)) + "</pre>",
   printBtn = btn("Imprimir", "window.print()");
 // Painel abre no dia atual (horário de São Paulo). Pedidos em andamento
@@ -564,7 +562,7 @@ if (admin) date = end = day(Date.now());
 function panel() {
   let html = "<h2>" + page + "</h2>",
     cash = s.cash.find((x) => x.who === s.who && !x.closed);
-  if (["Pedidos", "Relatórios"].includes(page))
+  if (["Pedidos", "Relatórios", "Auditoria"].includes(page))
     html +=
       field("start", "De", date, "date") +
       field("end", "Até", end, "date") +
@@ -576,11 +574,14 @@ function panel() {
         "Filtrar",
         "date=v('start');end=v('end');filter=$('#filter')?v('filter'):'';channel=$('#channel')?v('channel'):'';draw()",
       );
+  let past = page === "Pedidos" && date && date < day(Date.now()),
+    src = past || ["Relatórios", "Auditoria"].includes(page) ? history() : s;
+  if (!src) html += "<p>Carregando histórico…</p>";
+  else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
   if (page === "Pedidos")
     html +=
       btn("Ativar som", "audio=new AudioContext();audio.resume()") +
-      s.orders
-        .slice()
+      merged(past ? src : s)
         .reverse()
         .filter(
           (o) =>
@@ -649,13 +650,41 @@ function panel() {
       btn("Editar loja", 'editor("shop",h)');
   if (page === "Configurações" && s.role === "admin")
     html += btn("Equipe", "team()");
-  if (page === "Auditoria") html += pretty(s.log.slice().reverse());
-  if (page === "Relatórios")
+  if (page === "Auditoria" && src?.log)
+    html += pretty(src.log.slice().reverse());
+  if (page === "Relatórios" && src?.orders)
     html +=
       "Vendas pela data do recebimento, líquidas de descontos, incluindo taxas e acréscimos. Cancelamentos pela abertura. Caixa em centavos." +
-      pretty(report()) +
+      pretty(report(src)) +
       btn("Exportar JSON", "download()");
   main.innerHTML += html;
+}
+// Pedidos do período: histórico do servidor somado aos do documento atual
+// (estes prevalecem por estarem mais novos), sempre com os em andamento.
+function merged(src) {
+  let m = new Map((src?.orders || []).map((o) => [o.id, o]));
+  for (let o of s.orders) m.set(o.id, o);
+  return [...m.values()].sort((a, b) => a.id - b.id);
+}
+function history() {
+  let k = page + "|" + date + "|" + end;
+  if (histKey === k) return hist;
+  histKey = k;
+  hist = null;
+  api("history", {
+    from: date || day(Date.now() - 30 * 864e5),
+    to: end || day(Date.now()),
+  })
+    .catch((e) => ({ error: e.message }))
+    .then((r) => {
+      // Descarta respostas de filtros anteriores que chegam fora de ordem.
+      if (histKey !== k) return;
+      hist = r;
+      extra = r.orders || [];
+      // Não apaga datas em digitação; o botão Filtrar redesenha depois.
+      if (!d.open && !document.activeElement.matches("input,select")) draw();
+    });
+  return null;
 }
 function card(o) {
   let id = o.id;
@@ -818,11 +847,19 @@ function client(j) {
           JSON.stringify(c.phone ? "" : c.name || "") +
           ",client:{name:v('cn'),phone:v('cp'),address:v('ca'),note:v('co')}})",
       ) +
-      s.orders
-        .filter((o) => c.phone && o.phone === c.phone)
-        .map(card)
-        .join(""),
+      '<div id="corders">' +
+      (c.phone ? "Carregando pedidos…" : "") +
+      "</div>",
   );
+  if (c.phone)
+    api("history", { phone: c.phone })
+      .then((r) => {
+        extra = r.orders;
+        if ($("#corders"))
+          $("#corders").innerHTML =
+            r.orders.slice().reverse().map(card).join("") || "Sem pedidos.";
+      })
+      .catch((e) => $("#corders") && ($("#corders").textContent = e.message));
 }
 function editor(op, x) {
   show(
@@ -918,12 +955,11 @@ function saveProduct() {
     alert("Confira os grupos");
   }
 }
-function report() {
-  let paid = s.orders.filter((o) => o.paid && period(o.paid)),
-    cancelled = s.orders.filter(
-      (o) => o.status === "Cancelado" && period(o.at),
-    ),
-    moves = s.cash.flatMap((c) =>
+function report(src = hist || s) {
+  let all = merged(src),
+    paid = all.filter((o) => o.paid && period(o.paid)),
+    cancelled = all.filter((o) => o.status === "Cancelado" && period(o.at)),
+    moves = src.cash.flatMap((c) =>
       c.moves.filter((m) => m.reason && period(m.at)),
     ),
     cents = (a, f) => a.reduce((x, o) => x + (f(o) || 0), 0),
@@ -949,13 +985,13 @@ function report() {
     valorCancelado: money(cents(cancelled, (o) => o.total)),
     suprimentos: money(cents(moves, (m) => (m.withdraw ? 0 : m.value))),
     sangrias: money(cents(moves, (m) => (m.withdraw ? m.value : 0))),
-    emAbertoSemRecebimento: s.orders.filter(
+    emAbertoSemRecebimento: all.filter(
       (o) => !o.paid && live(o) && period(o.at),
     ).length,
     metodosCentavos: [...methods],
     canaisCentavos: [...channels],
     produtos: [...items].sort((a, b) => b[1] - a[1]),
-    caixas: s.cash.filter((c) => period(c.at)),
+    caixas: src.cash.filter((c) => period(c.at)),
   };
 }
 function download() {
@@ -967,7 +1003,7 @@ function download() {
 refresh(true);
 if (admin)
   setInterval(() => {
-    if (auth) refresh();
+    if (s?.role) refresh();
   }, 8000);
 let csv, revision;
 async function preview(input) {
@@ -1033,10 +1069,21 @@ async function setupOwner() {
     let name = v("owner"),
       password = v("pwd");
     await api("setup", { name, password, code: v("code") });
-    auth = encodeURIComponent(JSON.stringify([name, password]));
     d.close();
     await refresh(true);
   } catch (e) {
     alert(e.message);
   }
 }
+
+async function signIn() {
+  try {
+    await api("login", { name: v("user"), password: v("pass") });
+    loginError = "";
+  } catch (e) {
+    loginError = e.message;
+  }
+  await refresh(true);
+}
+// Remove credenciais guardadas por versões anteriores do painel.
+sessionStorage.removeItem("doceAuth");

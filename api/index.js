@@ -1,13 +1,12 @@
 import { remote, sync } from "../remote.js";
-import { login, execute, upload } from "../management.js";
+import { execute, upload } from "../management.js";
 import { initial, run } from "../engine.js";
+import { access, cookie, memoryLimiter, readCookie } from "../auth.js";
 import fs from "node:fs";
 import pg from "pg";
-import { timingSafeEqual, createHash } from "node:crypto";
-const hash = (x) => createHash("sha256").update(x).digest(),
-  pool = process.env.DATABASE_URL
-    ? new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 })
-    : null;
+const pool = process.env.DATABASE_URL
+  ? new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 })
+  : null;
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json");
@@ -23,7 +22,11 @@ export default async function handler(req, res) {
       res.setHeader("Cache-Control", "public,max-age=31536000,immutable");
       return res.end(Buffer.from(image, "base64"));
     }
-    if (req.method !== "POST" || req.headers["x-doce"] !== "1") throw Error();
+    // "1" = painel (usa a sessão), "site" = vitrine (ignora a sessão, para
+    // que um operador comprando pelo cardápio no mesmo navegador seja
+    // tratado como cliente).
+    let from = req.headers["x-doce"];
+    if (req.method !== "POST" || !["1", "site"].includes(from)) throw Error();
     let raw = "";
     if (!req.body) {
       req.setEncoding("utf8");
@@ -33,11 +36,24 @@ export default async function handler(req, res) {
       }
     }
     let b = req.body || JSON.parse(raw),
-      user;
-    if (process.env.DOCE_SYNC_SECRET)
-      return res.end(
-        JSON.stringify(await remote(b, req.headers.authorization)),
-      );
+      token = from === "1" ? readCookie(req.headers.cookie) : "",
+      ip = String(
+        req.headers["x-real-ip"] ||
+          req.headers["x-forwarded-for"] ||
+          req.socket?.remoteAddress ||
+          "",
+      )
+        .split(",")[0]
+        .trim()
+        .slice(0, 60),
+      secure =
+        !!process.env.VERCEL || req.headers["x-forwarded-proto"] === "https",
+      send = (r) => {
+        if ("cookie" in r)
+          res.setHeader("Set-Cookie", cookie(r.cookie, secure));
+        res.end(JSON.stringify(r.result));
+      };
+    if (process.env.DOCE_SYNC_SECRET) return send(await remote(b, token, ip));
     let s;
     if (pool) {
       db = await pool.connect();
@@ -49,21 +65,25 @@ export default async function handler(req, res) {
       ).rows[0]?.data;
     } else {
       if (process.env.VERCEL) {
-        if (b.op !== "read" || req.headers.authorization)
-          throw Error("Banco pendente");
+        if (b.op !== "read" || token) throw Error("Banco pendente");
         return res.end(JSON.stringify(run(initial(), b, null)));
       }
       if (fs.existsSync("state.json"))
         s = JSON.parse(fs.readFileSync("state.json"));
     }
     s ??= initial();
-    user = login(s, req.headers.authorization);
+    let a = await access(s, b, token, ip, memoryLimiter);
+    if ("result" in a) {
+      if (db) await db.query("commit");
+      return send(a);
+    }
     if (b.op === "upload") {
       if (db) await db.query("commit");
-      return res.end(JSON.stringify(await upload(b, user)));
+      return res.end(JSON.stringify(await upload(b, a.user)));
     }
-    let result = execute(s, b, user);
-    if (b.op !== "read") {
+    let result = execute(s, b, a.user);
+    if (b.op === "read" && a.expired) result.expired = true;
+    if (!["read", "history", "rev"].includes(b.op)) {
       if (db)
         await db.query("update doce_private.state set data=$1 where id=1", [s]);
       else {
@@ -81,7 +101,7 @@ export default async function handler(req, res) {
         error:
           e.constructor === Error &&
           !e.code &&
-          e.message.length < 110 &&
+          e.message.length < 140 &&
           /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
             e.message,
           )

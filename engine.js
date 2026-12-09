@@ -18,6 +18,8 @@ export const initial = () => ({
     tables: [],
   },
   orders: [],
+  next: 1,
+  keys: [],
   clients: [],
   cash: [],
   log: [],
@@ -26,6 +28,83 @@ export const initial = () => ({
 });
 export function check(x, m = "Confira os dados") {
   if (!x) throw Error(m);
+}
+export const closed = ["Cancelado", "Finalizado", "Transferido"],
+  KEEP_DAYS = 1,
+  spDay = (t) =>
+    new Date(t).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+// Próximo número de pedido. Independe do tamanho da lista, que diminui
+// quando pedidos antigos vão para o histórico.
+export function nextId(s) {
+  return (s.next ??= Math.max(0, ...s.orders.map((o) => o.id)) + 1);
+}
+// Período em dias de São Paulo (AAAA-MM-DD), fim inclusivo, até 400 dias.
+export function range(from, to) {
+  check(
+    /^\d{4}-\d\d-\d\d$/.test(from) && /^\d{4}-\d\d-\d\d$/.test(to),
+    "Confira o período",
+  );
+  let a = Date.parse(from + "T00:00:00-03:00"),
+    z = Date.parse(to + "T00:00:00-03:00") + 864e5;
+  check(a < z && z - a <= 400 * 864e5, "Confira o período: até 400 dias");
+  return [new Date(a).toISOString(), new Date(z).toISOString()];
+}
+
+// Move para o histórico (tabelas próprias no banco) o que já foi encerrado
+// há mais de KEEP_DAYS dias: pedidos finalizados, cancelados ou
+// transferidos, caixas fechados e registros de auditoria (mantendo os 200
+// mais recentes). O documento de operação fica com pedidos em andamento e
+// dos últimos dias, mantendo leitura e gravação rápidas. Retorna null se não
+// houver nada a mover.
+export function compact(s, now = Date.now()) {
+  nextId(s);
+  let limit = spDay(now - KEEP_DAYS * 864e5),
+    old = (t) => !!t && spDay(t) < limit,
+    orders = s.orders.filter(
+      (o) => closed.includes(o.status) && old(o.paid || o.at),
+    ),
+    ids = new Set(orders.map((o) => o.id)),
+    tokens = {};
+  for (let k in s.seen)
+    if (k.startsWith("Site/") && ids.has(s.seen[k]?.id)) {
+      tokens[s.seen[k].id] = k.slice(5);
+      delete s.seen[k];
+    }
+  s.orders = s.orders.filter((o) => !ids.has(o.id));
+  let hot = new Set(s.orders.map((o) => o.id));
+  // Chaves de repetição antigas: só a do pedido do site ainda em andamento
+  // continua necessária (acompanhamento pelo cliente).
+  let keys = (s.keys || []).filter(([k, at]) => {
+    if (!old(at)) return true;
+    if (!(k.startsWith("Site/") && hot.has(s.seen[k]?.id))) delete s.seen[k];
+    return false;
+  });
+  let cut = s.log.length - 200,
+    log = s.log.filter((e, i) => i < cut && old(e.at)),
+    cash = s.cash.filter((c) => c.closed && old(c.closed));
+  s.keys = keys;
+  if (!orders.length && !log.length && !cash.length) return null;
+  let gone = new Set([...log, ...cash]);
+  s.log = s.log.filter((e) => !gone.has(e));
+  s.cash = s.cash.filter((c) => !gone.has(c));
+  return {
+    orders: orders.map((o) => ({
+      id: o.id,
+      at: o.at,
+      paid: o.paid || null,
+      status: o.status,
+      phone: o.phone || null,
+      token: tokens[o.id] || null,
+      data: o,
+    })),
+    log: log.map((e) => ({ at: e.at, data: e })),
+    cash: cash.map((c) => ({
+      at: c.at,
+      closed: c.closed,
+      who: c.who,
+      data: c,
+    })),
+  };
 }
 const num = (x) => {
     check(Number.isSafeInteger(x) && x >= 0 && x < 1e9);
@@ -88,6 +167,26 @@ export function run(s, b, user) {
     };
   }
   if (op === "rev") return { rev: s.rev };
+  if (op === "history") {
+    check(sell, "Acesso inválido");
+    let phone = b.phone == null ? null : text(b.phone, 25),
+      [a, z] = phone ? ["", "~"] : range(b.from, b.to),
+      inside = (t) => t && t >= a && t < z;
+    return {
+      from: a,
+      to: z,
+      phone,
+      orders: s.orders.filter((o) =>
+        phone ? o.phone === phone : inside(o.at) || inside(o.paid),
+      ),
+      cash: phone
+        ? []
+        : (manager ? s.cash : s.cash.filter((x) => x.who === who)).filter(
+            (c) => inside(c.at) || inside(c.closed),
+          ),
+      log: manager && !phone ? s.log.filter((e) => inside(e.at)) : [],
+    };
+  }
   if (op === "read")
     return {
       shop,
@@ -379,7 +478,7 @@ export function run(s, b, user) {
         }
       }
       o = {
-        id: s.orders.length + 1,
+        id: (nextId(s), s.next++),
         items,
         at,
         who,
@@ -439,7 +538,7 @@ export function run(s, b, user) {
       if (!t) {
         t = {
           ...o,
-          id: s.orders.length + 1,
+          id: (nextId(s), s.next++),
           table: b.table,
           items: [],
           history: [],
@@ -531,6 +630,9 @@ export function run(s, b, user) {
     data: ["product", "stock", "pay", "shop"].includes(op) ? b : undefined,
   });
   s.rev++;
+  // Dados anteriores ao controle de idade das chaves recebem a data atual.
+  s.keys ??= Object.keys(s.seen).map((k) => [k, at]);
   s.seen[key] = out;
+  s.keys.push([key, at]);
   return out;
 }

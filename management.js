@@ -1,30 +1,7 @@
 import { parse } from "csv-parse/sync";
-import {
-  randomUUID,
-  scryptSync,
-  timingSafeEqual,
-  createHash,
-} from "node:crypto";
+import { randomUUID, scryptSync } from "node:crypto";
 import { check, run, initial } from "./engine.js";
-const digest = (x) => createHash("sha256").update(x).digest(),
-  roots = () => JSON.parse(process.env.STAFF || "[]");
-export function login(s, header) {
-  if (!header) return null;
-  let [name, pw] = JSON.parse(decodeURIComponent(header.slice(7))),
-    root = roots().find((x) => x.name === name),
-    u = s.staff?.find((x) => x.name === name);
-  check(
-    root
-      ? root.password && timingSafeEqual(digest(pw), digest(root.password))
-      : u?.enabled &&
-          timingSafeEqual(
-            scryptSync(pw, u.salt, 64),
-            Buffer.from(u.hash, "hex"),
-          ),
-    "Acesso inválido",
-  );
-  return { name, role: (root || u).role };
-}
+const roots = () => JSON.parse(process.env.STAFF || "[]");
 export function execute(s, b, u) {
   if (b.op === "read")
     return {
