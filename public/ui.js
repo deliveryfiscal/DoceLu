@@ -71,6 +71,9 @@ let s,
   fav = JSON.parse(localStorage.fav || "[]"),
   loginError = "",
   revCheck = true,
+  // Formulário do painel alterado e ainda não salvo: a atualização
+  // automática não redesenha a tela (não perde o que foi digitado).
+  dirty = false,
   // Mesa escolhida no mapa de mesas para o próximo lançamento no PDV.
   tableSel = "",
   lastNew,
@@ -144,6 +147,7 @@ async function refresh(force = false) {
       !force &&
       (d.open ||
         document.activeElement.matches("input,textarea,select") ||
+        (admin && dirty && s?.role) ||
         a.rev === s?.rev)
     )
       return;
@@ -234,33 +238,23 @@ function draw() {
                 ? ["Produtos", "Configurações", "Relatórios", "Auditoria"]
                 : []),
             ];
-  main.innerHTML = admin
-    ? "<h2>" +
-      esc(h.name) +
-      " · " +
-      esc(s.who) +
-      "</h2>" +
-      tabs
-        .map((t) => btn(t, "go('" + t + "')", page === t ? "on" : ""))
-        .join("") +
-      btn("Sair", "api('logout').finally(()=>location.reload())")
-    : "<header>" +
-      btn("☰", "info()") +
-      '<img src="' +
-      esc(h.logo) +
-      '">' +
-      btn("⌕", "$('#search').focus()") +
-      "</header><section><div>" +
-      (h.open ? "Aberto" : "Fechado · consulte o cardápio") +
-      "</div><h1>Confeitaria<br>artesanal<br>com muito<br><em>sabor!</em></h1>" +
-      btn(
-        "Ver cardápio →",
-        "$('#search').scrollIntoView({behavior:'smooth'})",
-        "gold",
-      ) +
-      "</section><p>" +
-      esc(h.message) +
-      "</p>";
+  dirty = false;
+  main.innerHTML =
+    "<h2>" +
+    esc(h.name) +
+    " · " +
+    esc(s.who) +
+    ' <small class="state">' +
+    (h.open ? "● Loja aberta" : "○ Loja fechada") +
+    (h.auto ? " (automático)" : "") +
+    "</small></h2>" +
+    tabs
+      .map((t) => btn(t, "go('" + t + "')", page === t ? "on" : ""))
+      .join("") +
+    btn("Sair", "api('logout').finally(()=>location.reload())") +
+    (audio?.state === "running"
+      ? ""
+      : btn("🔔 Ativar som dos alertas", "unlockAudio();draw()", "gold"));
   if (["Loja", "Favoritos", "PDV", "Produtos"].includes(page)) {
     let cats = [...new Set(s.products.map((p) => p.cat))];
     main.innerHTML +=
@@ -294,11 +288,6 @@ function draw() {
           '<label>Conferir CSV original<input type=file accept=".csv" onchange="preview(this)"></label>'
         : "") +
       '<div class="grid" id="list"></div><nav>' +
-      (admin
-        ? ""
-        : btn("Início", "go('Loja')") +
-          btn("♡ Favoritos", "go('Favoritos')") +
-          btn("Loja", "info()")) +
       btn(
         (page === "PDV" && tableSel ? tableSel : "Sacola") +
           " · " +
@@ -328,15 +317,27 @@ function info() {
   show(
     "<h2>" +
       esc(h.name) +
-      "</h2>" +
+      "</h2><p><b>" +
+      (h.open ? "Aberto agora" : "Fechado agora") +
+      "</b></p>" +
       [
         h.address,
-        h.phone || "Telefone pendente",
-        h.hours || "Horários pendentes",
-        h.methods.join(", ") || "Pagamentos pendentes",
+        h.phone,
+        h.hours && "Horários: " + h.hours,
+        h.methods.length && "Pagamento: " + h.methods.join(", "),
+        [h.pickup && "Retirada", h.delivery && "Entrega"]
+          .filter(Boolean)
+          .join(" e "),
+        h.estimate && "Tempo estimado: " + h.estimate,
       ]
-        .map(esc)
-        .join("<p>"),
+        .filter(Boolean)
+        .map((x) => "<p>" + esc(x) + "</p>")
+        .join("") +
+      (h.whatsapp
+        ? '<a class="wa" href="https://wa.me/' +
+          esc(String(h.whatsapp).replace(/\D/g, "")) +
+          '" target="_blank" rel="noopener">Falar no WhatsApp</a>'
+        : ""),
   );
 }
 const norm = (x) =>
@@ -532,56 +533,29 @@ function bag() {
       money(sub()) +
       "</b>" +
       (cart.length
-        ? field("customer", "Nome") +
-          field("phone", "Telefone") +
-          (admin
-            ? btn("Selecionar cliente", "choose()") +
-              "<p>Atendimento</p>" +
-              sel("table", ["Balcão", ...h.tables])
-            : sel("type", [
-                ...(h.pickup ? ["Retirada"] : []),
-                ...(h.delivery ? ["Entrega"] : []),
-              ]) +
-              '<div id="delivery">' +
-              sel("zone", Object.keys(h.zones)) +
-              field("address", "Endereço e número") +
-              "</div>" +
-              sel("method", h.methods) +
-              (h.schedule
-                ? field(
-                    "when",
-                    "Agendar (horário de São Paulo)",
-                    "",
-                    "datetime-local",
-                  )
-                : "")) +
-          '<b id="total"></b>' +
-          btn(
-            admin ? "Lançar pedido" : "Confirmar pedido",
-            "submitOrder()",
-            "gold",
-            !admin &&
-              ((!h.open && !h.schedule) ||
-                !h.methods.length ||
-                (!h.delivery && !h.pickup)),
-          )
+        ? "<label>Atendimento" +
+          sel("table", ["Balcão", ...h.tables]) +
+          "</label>" +
+          field("customer", "Nome (opcional)") +
+          field("phone", "Telefone (opcional)") +
+          (s.clients.length ? btn("Selecionar cliente", "choose()") : "") +
+          btn("Lançar pedido", "submitOrder()", "gold")
         : "Sua sacola está vazia."),
   );
-  if ($("#type")) {
-    $("#type").onchange = $("#zone").onchange = fees;
-    fees();
-  }
-  if (admin && tableSel && $("#table")) $("#table").value = tableSel;
-}
-function fees() {
-  let a = v("type") === "Entrega",
-    f = a ? h.zones[v("zone")] || 0 : 0;
-  $("#delivery").hidden = !a;
-  $("#total").textContent =
-    "Entrega " + money(f) + " · Total " + money(sub() + f);
+  if (tableSel && $("#table")) $("#table").value = tableSel;
 }
 function choose() {
-  let c = s.clients.find((x) => x.phone === prompt("Telefone cadastrado"));
+  let t = (prompt("Telefone ou nome do cliente") || "").trim(),
+    digits = t.replace(/\D/g, ""),
+    c = t
+      ? s.clients.find(
+          (x) =>
+            (digits.length >= 8 &&
+              x.phone.replace(/\D/g, "").endsWith(digits)) ||
+            norm(x.name).includes(norm(t)),
+        )
+      : null;
+  if (t && !c) alert("Cliente não encontrado");
   if (c) {
     $("#customer").value = c.name;
     $("#phone").value = c.phone;
@@ -593,15 +567,7 @@ function submitOrder() {
     items: cart,
     name: v("customer"),
     phone: v("phone"),
-    ...(admin
-      ? { table: $("#table").selectedIndex ? v("table") : "" }
-      : {
-          type: v("type"),
-          zone: v("zone"),
-          address: v("address"),
-          method: v("method"),
-          when: $("#when") && v("when") ? v("when") + ":00-03:00" : "",
-        }),
+    table: $("#table").selectedIndex ? v("table") : "",
   });
 }
 const day = (t) =>
@@ -623,8 +589,33 @@ function panel() {
       field("start", "De", date, "date") +
       field("end", "Até", end, "date") +
       (page === "Pedidos"
-        ? field("filter", "Situação", filter) +
-          field("channel", "Atendimento", channel)
+        ? "<label>Situação" +
+          pick(
+            "filter",
+            [
+              ["", "Todas"],
+              ...[
+                "Novo",
+                "Aceito",
+                "Em preparo",
+                "Pronto",
+                "Saiu para entrega",
+                "Finalizado",
+                "Cancelado",
+              ].map((x) => [x, x]),
+            ],
+            filter,
+          ) +
+          "</label><label>Atendimento" +
+          pick(
+            "channel",
+            [
+              ["", "Todos"],
+              ...["Mesa", "Balcão", "Retirada", "Entrega"].map((x) => [x, x]),
+            ],
+            channel,
+          ) +
+          "</label>"
         : "") +
       btn(
         "Filtrar",
@@ -637,7 +628,6 @@ function panel() {
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
   if (page === "Pedidos")
     html +=
-      btn("Ativar som", "audio=new AudioContext();audio.resume()") +
       merged(past ? src : s)
         .reverse()
         .filter(
@@ -647,7 +637,7 @@ function panel() {
             norm(o.type).includes(norm(channel)),
         )
         .map(card)
-        .join("");
+        .join("") || "<p>Nenhum pedido neste filtro.</p>";
   if (page === "Mesas")
     html += h.tables.length
       ? "<p>Toque na mesa para lançar, servir, pedir a conta ou receber.</p>" +
@@ -661,52 +651,68 @@ function panel() {
   if (page === "Caixa")
     html +=
       (cash
-        ? pretty(cash.expected) +
+        ? "<h3>Meu caixa · aberto em " +
+          when(cash.at) +
+          "</h3><p>Esperado agora (fundo + recebimentos ± movimentos):</p>" +
+          kv(cash.expected) +
+          "<h3>Suprimento ou sangria</h3>" +
           field("amount", "Valor em reais") +
           field("reason", "Motivo") +
-          btn("Suprimento", "move(false)") +
-          btn("Sangria", "move(true)") +
-          btn("Conferir e fechar", "closeCash()")
-        : field("amount", "Fundo em reais") +
-          btn("Abrir caixa", "act('open',{value:n('amount')})")) +
-      s.cash
-        .map(
-          (x, j) =>
-            "<p>" +
-            esc(x.who) +
-            " " +
-            esc(x.at) +
-            " " +
-            btn(
-              x.closed ? "Fechamento" : "Movimentos",
-              "show(pretty(s.cash[" + j + "])+printBtn)",
-            ) +
-            "</p>",
+          btn("Suprimento (entrada)", "move(false)") +
+          btn("Sangria (retirada)", "move(true)") +
+          "<h3>Fechamento</h3>" +
+          btn("Conferir e fechar caixa", "closeCash()", "gold")
+        : "<h3>Abrir meu caixa</h3><p>Informe o dinheiro em espécie no início (fundo de troco).</p>" +
+          field("amount", "Fundo em reais", "0") +
+          btn("Abrir caixa", "act('open',{value:n('amount')})", "gold")) +
+      "<h3>Caixas de hoje e em aberto</h3>" +
+      (s.cash
+        .map((x, j) =>
+          !x.closed || day(x.closed) === day(Date.now())
+            ? "<article><b>" +
+              esc(x.who) +
+              "</b>Aberto " +
+              when(x.at) +
+              (x.closed ? " · fechado " + when(x.closed) : " · em aberto") +
+              (x.diff
+                ? " · diferença " +
+                  money(Object.values(x.diff).reduce((a, y) => a + y, 0))
+                : "") +
+              btn("Detalhes", "cashView(" + j + ")") +
+              "</article>"
+            : "",
         )
-        .join("");
+        .join("") || "<p>Nenhum caixa hoje.</p>");
   if (page === "Clientes")
     html +=
       field("find", "Nome ou telefone", q) +
       btn("Buscar", "q=v('find');draw()") +
       btn("Cadastrar", "client(-1)") +
-      s.clients
+      (s.clients
         .map((c, j) =>
           norm(c.name + " " + c.phone).includes(norm(q))
-            ? btn(c.name + " " + c.phone, "client(" + j + ")")
+            ? '<button class="row" onclick="client(' +
+              j +
+              ')"><b>' +
+              esc(c.name) +
+              "</b><small>" +
+              esc([c.phone, c.address].filter(Boolean).join(" · ")) +
+              "</small></button>"
             : "",
         )
-        .join("");
+        .join("") || "<p>Nenhum cliente encontrado.</p>");
   if (page === "Configurações") html += settings();
   if (page === "Configurações" && s.role === "admin")
     html += btn("Equipe", "team()");
-  if (page === "Auditoria" && src?.log)
-    html += pretty(src.log.slice().reverse());
+  if (page === "Auditoria" && src?.log) html += audit(src.log);
   if (page === "Relatórios" && src?.orders)
     html +=
-      "Vendas pela data do recebimento, líquidas de descontos, incluindo taxas e acréscimos. Cancelamentos pela abertura. Caixa em centavos." +
-      pretty(report(src)) +
+      "<p>Vendas pela data do recebimento, líquidas de descontos, incluindo taxas e acréscimos. Cancelamentos pela data do pedido.</p>" +
+      reportView(report(src)) +
+      btn("Imprimir", "window.print()") +
       btn("Exportar JSON", "download()");
   main.innerHTML += html;
+  dirty = false;
   if ($("#mode")) $("#mode").selectedIndex = h.auto ? 0 : h.open ? 1 : 2;
 }
 // Pedidos do período: histórico do servidor somado aos do documento atual
@@ -739,42 +745,53 @@ function loadHistory() {
 function card(o) {
   let id = o.id;
   return (
-    "<article><b>#" +
+    '<article class="st-' +
+    norm(o.status).replace(/\W+/g, "-") +
+    '"><b>#' +
     id +
     " · " +
-    esc(o.type) +
-    " " +
-    esc(o.table) +
+    esc(o.table || o.type) +
     " · " +
     esc(o.status) +
     (o.bill ? " · CONTA PEDIDA" : "") +
-    "</b>" +
-    esc(new Date(o.at).toLocaleString("pt-BR")) +
-    " " +
-    esc(o.name) +
-    " " +
-    esc(o.phone) +
-    " " +
-    esc(o.address) +
-    " " +
-    esc(o.when) +
+    "</b><small>" +
+    esc(
+      [
+        when(o.at),
+        o.name !== o.table && o.name !== o.type && o.name,
+        o.phone,
+        o.address,
+        o.when && "Agendado para " + when(o.when),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ) +
+    "</small>" +
     items(o) +
     (s.role === "cozinha"
       ? ""
       : "<b>" +
         money(o.total) +
-        " · " +
-        esc(o.method) +
+        (o.method ? " · " + esc(o.method) : "") +
         (o.changeFor ? " · Troco para " + money(o.changeFor) : "") +
-        (o.paid ? " · Recebido manualmente" : " · Sem recebimento") +
+        (o.paid
+          ? " · Pago" +
+            (o.pay
+              ? " (" +
+                esc(
+                  Object.keys(o.pay)
+                    .filter((k) => o.pay[k])
+                    .join(", "),
+                ) +
+                ")"
+              : "")
+          : " · A receber") +
         "</b>") +
     (s.role === "cozinha" && o.paid && live(o)
       ? "<b>Pago · finalize ao entregar</b>"
       : "") +
     btn("Comanda", "receipt(" + id + ",0)") +
-    (s.role === "cozinha"
-      ? ""
-      : btn("Histórico", "show(pretty(order(" + id + ")))")) +
+    (s.role === "cozinha" ? "" : btn("Histórico", "orderLog(" + id + ")")) +
     (live(o)
       ? [
           "Aceito",
@@ -791,12 +808,7 @@ function card(o) {
           ? ""
           : o.paid
             ? btn("Comprovante", "receipt(" + id + ",2)")
-            : btn(
-                "Cancelar",
-                "act('status',{id:" +
-                  id +
-                  ",status:'Cancelado',reason:prompt('Motivo')})",
-              ) +
+            : btn("Cancelar", "cancelOrder(" + id + ")") +
               (o.table
                 ? btn("Transferir", "transfer(" + id + ")") +
                   btn("Pré-conta", "receipt(" + id + ",1)")
@@ -816,7 +828,21 @@ function receipt(id, k) {
       " #" +
       id +
       "</h2>" +
-      [h.name, o.type, o.table, o.name, o.address, o.when].map(esc).join(" ") +
+      "<p>" +
+      esc(
+        [
+          h.name,
+          o.table || o.type,
+          o.name !== o.table && o.name !== o.type && o.name,
+          o.phone,
+          o.address,
+          o.when && "Agendado para " + when(o.when),
+          when(o.at),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ) +
+      "</p>" +
       (k ? o.items.map(line).join("") : items(o, true)) +
       (k
         ? "Entrega " +
@@ -829,6 +855,7 @@ function receipt(id, k) {
           money(o.total) +
           "</b>" +
           Object.entries(o.pay || {})
+            .filter(([, x]) => x)
             .map(([m, x]) => esc(m) + " " + money(x))
             .join("<br>")
         : "") +
@@ -836,16 +863,33 @@ function receipt(id, k) {
   );
 }
 function transfer(id) {
+  let o = order(id);
   show(
-    sel("dest", h.tables) +
-      sel("part", ["Conta inteira", ...order(id).items.map((i) => i.name)]) +
-      btn(
-        "Transferir",
-        "act('transfer',{id:" +
-          id +
-          ",table:v('dest'),index:$('#part').selectedIndex-1<0?null:$('#part').selectedIndex-1})",
-      ),
+    "<h2>Transferir " +
+      esc(o.table) +
+      "</h2><label>Para a mesa" +
+      sel(
+        "dest",
+        h.tables.filter((t) => t !== o.table),
+      ) +
+      "</label><label>O que transferir" +
+      sel("part", [
+        "Conta inteira",
+        ...o.items.map((i) => i.qty + " × " + i.name),
+      ]) +
+      "</label>" +
+      btn("Transferir", "doTransfer(" + id + ")", "gold"),
   );
+}
+function doTransfer(id) {
+  let k = $("#part").selectedIndex - 1,
+    i = order(id).items[k];
+  act("transfer", {
+    id,
+    table: v("dest"),
+    index: k < 0 ? null : k,
+    name: i?.name,
+  });
 }
 function payments(a) {
   return a.map((m, j) => field("p" + j, m, "0")).join("");
@@ -853,34 +897,77 @@ function payments(a) {
 function values(a) {
   return Object.fromEntries(a.map((m, j) => [m, n("p" + j)]));
 }
+// Valor base da conta (itens + taxa de entrega), antes de desconto e acréscimo.
+let payBase = 0;
 function pay(id) {
+  let o = order(id);
+  payBase = o.total + o.discount - o.extra;
   show(
-    "<h2>" +
-      money(order(id).total) +
-      "</h2>Confirme o recebimento na maquininha ou no banco antes de registrar. Valores em reais." +
-      field("discount", "Desconto", 0) +
-      field("extra", "Acréscimo", 0) +
+    "<h2>Receber #" +
+      id +
+      " · " +
+      esc(o.table || o.type) +
+      "</h2><p>Confirme o valor na maquininha ou no banco antes de registrar. Valores em reais.</p>" +
+      '<div class="quick">' +
+      h.methods
+        .map((m, j) => btn("Tudo em " + m, "fillPay(" + j + ")"))
+        .join("") +
+      "</div>" +
       payments(h.methods) +
+      "<details><summary>Desconto ou acréscimo</summary>" +
+      field("discount", "Desconto (R$)", "0") +
+      field("extra", "Acréscimo (R$)", "0") +
+      "</details>" +
+      '<p id="paysum" role="status"></p>' +
       btn(
-        "Confirmar recebimento manual",
+        "Confirmar recebimento",
         "act('pay',{id:" +
           id +
           ",discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
+        "gold",
       ),
   );
+  d.oninput = paySum;
+  paySum();
+}
+const due = () => payBase + (n("extra") || 0) - (n("discount") || 0);
+function fillPay(j) {
+  h.methods.forEach(
+    (_, k) => ($("#p" + k).value = k === j ? reais(due()) : "0"),
+  );
+  paySum();
+}
+function paySum() {
+  if (!$("#paysum")) return;
+  let got = Object.values(values(h.methods)).reduce((a, x) => a + (x || 0), 0),
+    rest = due() - got;
+  $("#paysum").innerHTML =
+    "<b>Total " +
+    money(due()) +
+    "</b>" +
+    (rest > 0
+      ? "Falta " + money(rest)
+      : rest < 0
+        ? "Passou " +
+          money(-rest) +
+          ". Registre só o valor da conta (o troco não entra no caixa)."
+        : "Valores conferidos ✓");
 }
 function move(withdraw) {
   act("move", { withdraw, value: n("amount"), reason: v("reason") });
 }
 let methods;
 function closeCash() {
-  methods = Object.keys(
-    s.cash.find((x) => x.who === s.who && !x.closed).expected,
-  );
+  methods = [
+    ...new Set([
+      ...h.methods,
+      ...Object.keys(s.cash.find((x) => x.who === s.who && !x.closed).expected),
+    ]),
+  ];
   show(
-    "Informe os valores em reais" +
+    "<h2>Fechar caixa</h2><p>Conte e informe, em reais, quanto há de cada forma de pagamento. A diferença aparece depois do fechamento.</p>" +
       payments(methods) +
-      btn("Fechar caixa", "act('close',{count:values(methods)})"),
+      btn("Fechar caixa", "act('close',{count:values(methods)})", "gold"),
   );
 }
 function client(j) {
@@ -1078,20 +1165,51 @@ async function preview(input) {
     alert(e.message);
   }
 }
+const roles = {
+  garcom: "Garçom",
+  cozinha: "Cozinha",
+  caixa: "Caixa",
+  gerente: "Gerente",
+  admin: "Administrador",
+};
 function team() {
   show(
     "<h2>Equipe</h2>" +
-      pretty(s.staff) +
-      "Use o mesmo nome para alterar o acesso. Senha vazia mantém a atual." +
+      (s.staff
+        .map(
+          (x) =>
+            '<button class="row" onclick="staffEdit(' +
+            esc(JSON.stringify(x.name)) +
+            ')"><b>' +
+            esc(x.name) +
+            "</b><small>" +
+            esc(roles[x.role] || x.role) +
+            " · " +
+            (x.enabled ? "Ativo" : "Desativado") +
+            "</small></button>",
+        )
+        .join("") || "<p>Nenhum operador cadastrado.</p>") +
+      "<h3>Novo acesso ou alteração</h3><p>Toque em um nome para alterar. Senha vazia mantém a atual.</p>" +
       field("staffName", "Usuário") +
       field("staffPw", "Senha de 12 caracteres ou mais", "", "password") +
-      sel("staffRole", ["garcom", "cozinha", "caixa", "gerente", "admin"]) +
+      "<label>Perfil" +
+      pick("staffRole", Object.entries(roles)) +
+      "</label><label>Situação" +
       sel("enabled", ["Ativo", "Desativado"]) +
+      "</label>" +
       btn(
         "Salvar acesso",
         "act('staff',{name:v('staffName'),password:v('staffPw'),role:v('staffRole'),enabled:v('enabled')==='Ativo'})",
+        "gold",
       ),
   );
+}
+function staffEdit(name) {
+  let x = s.staff.find((y) => y.name === name);
+  $("#staffName").value = x.name;
+  $("#staffRole").value = x.role;
+  $("#enabled").value = x.enabled ? "Ativo" : "Desativado";
+  $("#staffPw").focus();
 }
 async function photo(input) {
   try {
@@ -1440,4 +1558,225 @@ function saveSettings() {
   } catch (e) {
     alert(e.message);
   }
+}
+
+// ---------- Utilitários do painel ----------
+function unlockAudio() {
+  try {
+    audio ??= new AudioContext();
+    audio.resume();
+  } catch {}
+}
+// Qualquer toque no painel libera o som dos alertas (exigência dos navegadores).
+if (admin) {
+  document.addEventListener("pointerdown", unlockAudio, true);
+  main.addEventListener("input", (e) => {
+    // Busca e filtros não contam: só formulários de cadastro e caixa.
+    if (!e.target.matches("#search,#filter,#channel,#start,#end")) dirty = true;
+  });
+}
+const when = (t) =>
+    t
+      ? new Date(t).toLocaleString("pt-BR", {
+          timeZone: "America/Sao_Paulo",
+          dateStyle: "short",
+          timeStyle: "short",
+        })
+      : "",
+  // Lista de seleção com valor e rótulo distintos.
+  pick = (k, pairs, chosen = "") =>
+    '<select id="' +
+    k +
+    '">' +
+    pairs
+      .map(
+        ([x, t]) =>
+          '<option value="' +
+          esc(x) +
+          '"' +
+          (x === chosen ? " selected" : "") +
+          ">" +
+          esc(t) +
+          "</option>",
+      )
+      .join("") +
+    "</select>",
+  kv = (o, f = money) =>
+    '<table class="t2">' +
+    Object.entries(o)
+      .map(
+        ([k, x]) =>
+          "<tr><td>" + esc(k) + '</td><td class="n">' + f(x) + "</td></tr>",
+      )
+      .join("") +
+    "</table>",
+  opNames = {
+    order: "Lançamento",
+    status: "Situação",
+    pay: "Recebimento",
+    transfer: "Transferência",
+    void: "Item cancelado",
+    served: "Servido",
+    bill: "Conta pedida",
+    shop: "Configurações",
+    product: "Produto",
+    stock: "Estoque",
+    avail: "Disponibilidade",
+    client: "Cliente",
+    open: "Abertura de caixa",
+    move: "Movimento de caixa",
+    close: "Fechamento de caixa",
+    staff: "Equipe",
+    import: "Importação",
+  };
+function cancelOrder(id) {
+  let r = prompt("Motivo do cancelamento do pedido #" + id);
+  if (r?.trim()) act("status", { id, status: "Cancelado", reason: r.trim() });
+}
+function orderLog(id) {
+  let o = order(id);
+  show(
+    "<h2>Pedido #" +
+      id +
+      "</h2>" +
+      o.items.map(line).join("") +
+      "<b>Total " +
+      money(o.total) +
+      "</b><h3>Histórico</h3>" +
+      events(o.history || []),
+  );
+}
+function events(a) {
+  return (
+    '<table class="t2">' +
+    a
+      .map(
+        (e) =>
+          "<tr><td>" +
+          when(e.at) +
+          "</td><td>" +
+          esc(e.who) +
+          "</td><td>" +
+          esc(
+            [
+              opNames[e.op] || e.op,
+              e.id && "#" + e.id,
+              e.status,
+              e.table,
+              e.name,
+              e.role && roles[e.role],
+              e.reason,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ) +
+          "</td></tr>",
+      )
+      .join("") +
+    "</table>"
+  );
+}
+function audit(log) {
+  return log.length
+    ? "<p>" +
+        log.length +
+        " registro(s), mais recentes primeiro.</p>" +
+        events(log.slice().reverse())
+    : "<p>Nenhum registro no período.</p>";
+}
+function cashView(j) {
+  let c = s.cash[j];
+  show(
+    "<h2>Caixa de " +
+      esc(c.who) +
+      "</h2><p>Aberto " +
+      when(c.at) +
+      (c.closed ? " · fechado " + when(c.closed) : " · em aberto") +
+      "</p><h3>Esperado</h3>" +
+      kv(c.expected) +
+      (c.count
+        ? "<h3>Contado</h3>" + kv(c.count) + "<h3>Diferença</h3>" + kv(c.diff)
+        : "") +
+      "<h3>Movimentos</h3>" +
+      ('<table class="t2">' +
+        c.moves
+          .map(
+            (m) =>
+              "<tr><td>" +
+              when(m.at) +
+              "</td><td>" +
+              (m.pay
+                ? "Recebimento #" +
+                  m.id +
+                  " · " +
+                  esc(
+                    Object.entries(m.pay)
+                      .filter(([, x]) => x)
+                      .map(([k, x]) => k + " " + money(x))
+                      .join(", "),
+                  )
+                : (m.withdraw ? "Sangria " : "Suprimento ") +
+                  money(m.value) +
+                  " · " +
+                  esc(m.reason)) +
+              "</td></tr>",
+          )
+          .join("") +
+        "</table>" || "<p>Sem movimentos.</p>") +
+      printBtn,
+  );
+}
+function reportView(r) {
+  let stat = (t, x) => "<div><small>" + t + "</small><b>" + x + "</b></div>",
+    table = (a, f) =>
+      a.length
+        ? '<table class="t2">' +
+          a
+            .map(
+              ([k, x]) =>
+                "<tr><td>" +
+                esc(k) +
+                '</td><td class="n">' +
+                f(x) +
+                "</td></tr>",
+            )
+            .join("") +
+          "</table>"
+        : "<p>Sem dados no período.</p>";
+  return (
+    '<div class="stats">' +
+    stat("Vendas", r.vendas) +
+    stat("Pedidos pagos", r.pedidosPagos) +
+    stat("Ticket médio", r.ticket) +
+    stat("Descontos", r.descontos) +
+    stat("Acréscimos", r.acrescimos) +
+    stat("Taxas de entrega", r.taxasEntrega) +
+    stat("Cancelados", r.cancelados + " · " + r.valorCancelado) +
+    stat("Suprimentos", r.suprimentos) +
+    stat("Sangrias", r.sangrias) +
+    stat("Em aberto sem recebimento", r.emAbertoSemRecebimento) +
+    "</div><h3>Por forma de pagamento</h3>" +
+    table(r.metodosCentavos, money) +
+    "<h3>Por atendimento</h3>" +
+    table(r.canaisCentavos, money) +
+    "<h3>Produtos vendidos (unidades)</h3>" +
+    table(r.produtos, (x) => x) +
+    "<h3>Caixas</h3>" +
+    (r.caixas
+      .map(
+        (c) =>
+          "<p>" +
+          esc(c.who) +
+          " · aberto " +
+          when(c.at) +
+          (c.closed
+            ? " · fechado " +
+              when(c.closed) +
+              " · diferença " +
+              money(Object.values(c.diff || {}).reduce((a, x) => a + x, 0))
+            : " · em aberto") +
+          "</p>",
+      )
+      .join("") || "<p>Nenhum caixa no período.</p>")
+  );
 }

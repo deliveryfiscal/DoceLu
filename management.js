@@ -17,7 +17,8 @@ export function execute(s, b, u) {
     };
   if (!["staff", "preview", "import"].includes(b.op)) return run(s, b, u);
   check(
-    ["admin", "gerente"].includes(u?.role) && s.rev === b.rev,
+    ["admin", "gerente"].includes(u?.role) &&
+      (b.op === "staff" || s.rev === b.rev),
     "Dados ou acesso inválidos",
   );
   let event = { who: u.name, op: b.op, at: new Date().toISOString() };

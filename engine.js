@@ -26,8 +26,9 @@ export const initial = () => ({
   seen: {},
   rev: 0,
 });
+// Erro de validação: a mensagem é sempre exibida ao usuário (api/index.js).
 export function check(x, m = "Confira os dados") {
-  if (!x) throw Error(m);
+  if (!x) throw Object.assign(Error(m), { expose: true });
 }
 export const closed = ["Cancelado", "Finalizado", "Transferido"],
   KEEP_DAYS = 1,
@@ -53,9 +54,28 @@ export function openNow(shop, now = Date.now()) {
   return String(shop.week?.[d] || "")
     .split(",")
     .some((r) => {
-      let [a, z] = r.trim().split("-");
+      let [a, z] = r.split("-").map((x) => x?.trim());
       return a && z && t >= a && t < z;
     });
+}
+// Confere "08:00-12:00, 14:00-18:00": horas até 24:00 e início antes do fim.
+export function validWeek(x) {
+  return (
+    typeof x === "string" &&
+    x.length <= 100 &&
+    x
+      .split(",")
+      .filter((r) => r.trim())
+      .every((r) => {
+        let m = r.trim().match(/^(\d\d):([0-5]\d)\s*-\s*(\d\d):([0-5]\d)$/);
+        return (
+          m &&
+          +m[1] <= 23 &&
+          (+m[3] < 24 || (m[3] === "24" && m[4] === "00")) &&
+          m[1] + m[2] < m[3] + m[4]
+        );
+      })
+  );
 }
 // Próximo número de pedido. Independe do tamanho da lista, que diminui
 // quando pedidos antigos vão para o histórico.
@@ -155,7 +175,7 @@ const num = (x) => {
 // Operações que dependem da tela atual do operador e exigem a revisão vigente.
 // As demais validam o próprio estado (pago, cancelado, estoque) e podem ser
 // repetidas sobre dados novos sem sobrescrever alterações de outra pessoa.
-export const guarded = ["shop", "product", "transfer"];
+export const guarded = ["shop", "product"];
 // Produto e configurações podem enviar "before" (como estavam na tela). Aí a
 // conferência é só daquele registro: pedidos chegando não invalidam a edição,
 // mas a alteração de outra pessoa no mesmo produto ou na loja, sim.
@@ -201,6 +221,7 @@ export function run(s, b, user) {
   if (op === "rev") return { rev: s.rev };
   if (op === "history") {
     check(sell, "Acesso inválido");
+    check(b.phone == null || cashier, "Acesso inválido");
     let phone = b.phone == null ? null : text(b.phone, 25),
       [a, z] = phone ? ["", "~"] : range(b.from, b.to),
       inside = (t) => t && t >= a && t < z;
@@ -238,29 +259,31 @@ export function run(s, b, user) {
         ),
       orders: cook
         ? s.orders.map((x) =>
-            sell
+            cashier
               ? x
-              : (({
-                  id,
-                  at,
-                  name,
-                  type,
-                  table,
-                  when,
-                  items,
-                  status,
-                  paid,
-                }) => ({
-                  id,
-                  at,
-                  name,
-                  type,
-                  table,
-                  when,
-                  items,
-                  status,
-                  paid,
-                }))(x),
+              : sell
+                ? { ...x, phone: undefined, address: undefined }
+                : (({
+                    id,
+                    at,
+                    name,
+                    type,
+                    table,
+                    when,
+                    items,
+                    status,
+                    paid,
+                  }) => ({
+                    id,
+                    at,
+                    name,
+                    type,
+                    table,
+                    when,
+                    items,
+                    status,
+                    paid,
+                  }))(x),
           )
         : [],
       cash: manager ? s.cash : sell ? s.cash.filter((x) => x.who === who) : [],
@@ -276,6 +299,7 @@ export function run(s, b, user) {
       (op === "shop" &&
         b.before &&
         same(b.before, { ...shop, open: openNow(shop) })) ||
+      (op === "product" && b.product && b.product.id == null) ||
       (op === "product" &&
         b.before &&
         same(
@@ -312,14 +336,8 @@ export function run(s, b, user) {
         n.week == null ||
           (Array.isArray(n.week) &&
             n.week.length === 7 &&
-            n.week.every(
-              (x) =>
-                typeof x === "string" &&
-                /^(\s*[0-2]\d:[0-5]\d\s*-\s*[0-2]\d:[0-5]\d\s*)?(,\s*[0-2]\d:[0-5]\d\s*-\s*[0-2]\d:[0-5]\d\s*)*$/.test(
-                  x,
-                ),
-            )),
-        "Confira os horários: use 08:00-18:00",
+            n.week.every(validWeek)),
+        "Confira os horários: use 08:00-18:00, início antes do fim (até 24:00)",
       );
       check(
         !n.auto || n.week?.some((x) => x.trim()),
@@ -444,10 +462,16 @@ export function run(s, b, user) {
       check(sell && cash && b.reason, "Abra o caixa e informe o motivo");
       cash.expected.Dinheiro += (b.withdraw ? -1 : 1) * num(b.value);
       check(cash.expected.Dinheiro >= 0);
-      cash.moves.push({ ...b, at });
+      cash.moves.push({
+        withdraw: !!b.withdraw,
+        value: b.value,
+        reason: b.reason,
+        at,
+      });
       break;
     case "close":
-      check(sell && cash);
+      check(sell && cash, "Abra o caixa");
+      check(b.count && typeof b.count === "object", "Confira a contagem");
       cash.diff = Object.fromEntries(
         Object.entries(cash.expected).map(([k, v]) => [k, num(b.count[k]) - v]),
       );
@@ -579,11 +603,17 @@ export function run(s, b, user) {
           );
           o.changeFor = b.changeFor;
         }
-        if (b.when)
+        if (b.when) {
+          let t = Date.parse(b.when);
           check(
-            shop.schedule && Date.parse(b.when) > Date.now(),
-            "Confira o agendamento",
+            shop.schedule && t > Date.now() && t < Date.now() + 30 * 864e5,
+            "Confira o agendamento: escolha um horário futuro, até 30 dias",
           );
+          check(
+            !shop.auto || openNow(shop, t),
+            "Confira o agendamento: a loja está fechada nesse horário",
+          );
+        }
       }
       s.orders.push(o);
       out.id = o.id;
@@ -609,6 +639,9 @@ export function run(s, b, user) {
       if (!t) {
         t = {
           ...o,
+          bill: undefined,
+          discount: 0,
+          extra: 0,
           id: (nextId(s), s.next++),
           table: b.table,
           items: [],
@@ -617,9 +650,14 @@ export function run(s, b, user) {
         };
         s.orders.push(t);
       }
+      check(
+        b.index == null || o.items[num(b.index)]?.name === b.name,
+        "Dados atualizados. Reabra a operação.",
+      );
       let a =
         b.index == null ? o.items.splice(0) : o.items.splice(num(b.index), 1);
-      check(a.length);
+      check(a.length, "Nada para transferir");
+      delete t.bill;
       t.items.push(...a);
       t.total = total(t);
       o.total = total(o);
@@ -628,6 +666,7 @@ export function run(s, b, user) {
     }
     case "status":
       check(cook, "Acesso inválido");
+      check(b.status !== "Cancelado" || b.reason, "Informe o motivo");
       check(
         o && !["Cancelado", "Transferido", "Finalizado"].includes(o.status),
         "Pedido não encontrado ou já encerrado",
@@ -664,9 +703,12 @@ export function run(s, b, user) {
       );
       o.discount = num(b.discount);
       o.extra = num(b.extra);
-      o.total = num(total(o));
+      o.total = total(o);
+      check(o.total >= 0, "Confira o desconto: maior que o total");
       check(
-        o.total > 0 && sum(Object.values(b.pay).map(num)) === o.total,
+        b.pay &&
+          typeof b.pay === "object" &&
+          sum(Object.values(b.pay).map(num)) === o.total,
         "Confira a soma dos pagamentos",
       );
       for (let [k, v] of Object.entries(b.pay)) {

@@ -99,12 +99,13 @@ export default async function handler(req, res) {
     if (db) await db.query("rollback").catch(() => {});
     res.statusCode = 400;
     let shown =
-      e.constructor === Error &&
-      !e.code &&
-      e.message.length < 140 &&
-      /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
-        e.message,
-      );
+      (e.expose && e.message.length < 200) ||
+      (e.constructor === Error &&
+        !e.code &&
+        e.message.length < 140 &&
+        /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
+          e.message,
+        ));
     // Erro interno não exibido ao usuário: registra nos logs do servidor
     // (sem o corpo da requisição, que pode conter senha).
     if (!shown)

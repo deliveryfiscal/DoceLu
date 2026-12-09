@@ -268,3 +268,103 @@ textarea {
 h3 {
   margin: 18px 0 4px;
 }
+/* Painel: telas legíveis */
+h2 .state {
+  display: inline;
+  font:
+    600 14px system-ui,
+    sans-serif;
+  color: #3c5b4d;
+  vertical-align: middle;
+}
+h3 {
+  margin: 18px 0 6px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.stats div {
+  background: #fffdf8;
+  border: 1px solid #ead9c0;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.stats b {
+  font-size: 1.25em;
+  margin-top: 2px;
+}
+table.t2 {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fffdf8;
+  border-radius: 12px;
+  margin: 4px 0 12px;
+}
+.t2 td {
+  padding: 7px 9px;
+  border-bottom: 1px solid #f0e4d2;
+  vertical-align: top;
+}
+.t2 td.n {
+  text-align: right;
+  white-space: nowrap;
+}
+.t2 b {
+  display: inline;
+  margin: 0;
+}
+button.row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #fffdf8;
+}
+button.row:hover {
+  background: #fff1dc;
+  color: #143729;
+}
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#paysum {
+  background: #fff1dc;
+  border-radius: 12px;
+  padding: 10px;
+}
+details summary {
+  cursor: pointer;
+  font-weight: 650;
+  margin: 8px 0;
+}
+dialog details {
+  padding: 4px 10px;
+}
+.wa {
+  display: inline-block;
+  background: #1f8f4e;
+  color: white;
+  padding: 11px 16px;
+  border-radius: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+article.st-novo {
+  border-left: 5px solid #eda536;
+}
+article.st-pronto {
+  border-left: 5px solid #0f7a4f;
+}
+article.st-cancelado {
+  opacity: 0.7;
+}
+@media print {
+  .stats div,
+  .t2 {
+    break-inside: avoid;
+  }
+}

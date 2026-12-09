@@ -464,7 +464,20 @@ function checkout() {
       field("cep", "CEP (opcional)", a.cep) +
       btn("Buscar CEP", "lookup()") +
       "<p>Bairro atendido</p>" +
-      sel("zone", ["", ...Object.keys(h.zones)]) +
+      '<select id="zone"><option value="">Escolha o bairro</option>' +
+      Object.entries(h.zones)
+        .map(
+          ([z, x]) =>
+            '<option value="' +
+            esc(z) +
+            '">' +
+            esc(z) +
+            " · entrega " +
+            money(x) +
+            "</option>",
+        )
+        .join("") +
+      "</select>" +
       field("address", "Rua, número e complemento", a.address) +
       [saved().address, saved().alt]
         .filter(Boolean)
@@ -477,10 +490,12 @@ function checkout() {
       (h.schedule
         ? field(
             "when",
-            "Agendar em horário de São Paulo",
+            h.open
+              ? "Agendar para depois (opcional)"
+              : "Loja fechada agora: escolha dia e horário",
             a.when,
             "datetime-local",
-          )
+          ) + (h.hours ? "<small>Horários: " + esc(h.hours) + "</small>" : "")
         : "") +
       "<h3>Pagamento</h3>" +
       sel("method", h.methods) +
@@ -496,6 +511,10 @@ function checkout() {
   for (let k of ["zone", "method", "need"])
     if (a[k] && [...$("#" + k).options].some((o) => o.value === a[k]))
       $("#" + k).value = a[k];
+  if ($("#when")) {
+    let t = new Date(Date.now() + 15 * 6e4 - 3 * 36e5);
+    $("#when").min = t.toISOString().slice(0, 16);
+  }
   d.oninput = () => {
     if ($("#summary")) quote();
   };

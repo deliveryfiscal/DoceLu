@@ -1,7 +1,7 @@
 // Garçom, rodadas de mesa, conta pedida, cancelamento de item e automações.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initial, run, openNow } from "./engine.js";
+import { initial, run, openNow, validWeek } from "./engine.js";
 
 const g = { name: "Garçom T", role: "garcom" },
   k = { name: "Cozinha T", role: "cozinha" },
@@ -177,8 +177,8 @@ test("abertura automática pelos horários de São Paulo", () => {
       op: "shop",
       key: uuid(),
       rev: s.rev,
-      // Horário que nunca abre: a loja fica fechada a qualquer hora do teste.
-      shop: { ...s.shop, ...shop, week: Array(7).fill("00:00-00:00") },
+      // Abre só amanhã: a loja está fechada agora.
+      shop: { ...s.shop, ...shop, week: onlyTomorrow() },
     },
     { name: "Ger", role: "gerente" },
   );
@@ -308,5 +308,173 @@ test("edição de produto e loja não é recusada por pedidos chegando", () => {
   assert.equal(s.products.find((x) => x.id === 25).active, false);
   assert.throws(() =>
     run(s, { op: "avail", key: uuid(), id: 25, active: true }, g),
+  );
+});
+
+function onlyTomorrow() {
+  let d = new Date(Date.now() + 864e5).toLocaleDateString("en-US", {
+      timeZone: "America/Sao_Paulo",
+      weekday: "short",
+    }),
+    w = Array(7).fill("");
+  w[["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(d)] =
+    "00:00-24:00";
+  return w;
+}
+
+test("horários inválidos são recusados com mensagem clara", () => {
+  for (let bad of ["18:00-02:00", "25:00-26:00", "08:00-08:00", "8h-18h"]) {
+    let s = state();
+    assert.throws(
+      () =>
+        run(
+          s,
+          {
+            op: "shop",
+            key: uuid(),
+            rev: s.rev,
+            shop: { ...s.shop, auto: true, week: Array(7).fill(bad) },
+          },
+          { name: "Ger", role: "gerente" },
+        ),
+      (e) => e.expose && /Confira os horários/.test(e.message),
+    );
+  }
+  assert.ok(validWeek("08:00-12:00, 14:00-24:00"));
+});
+
+test("agendamento só dentro do horário de funcionamento", () => {
+  let s = state();
+  run(
+    s,
+    {
+      op: "shop",
+      key: uuid(),
+      rev: s.rev,
+      shop: { ...s.shop, auto: true, schedule: true, week: onlyTomorrow() },
+    },
+    { name: "Ger", role: "gerente" },
+  );
+  let base = {
+    op: "order",
+    type: "Retirada",
+    method: "Pix",
+    name: T,
+    phone: "11900000000",
+    items: [item(s, 25)],
+  };
+  // Daqui a 2 dias (fechado) é recusado; amanhã ao meio-dia é aceito.
+  let tomorrow = new Date(Date.now() + 864e5).toLocaleDateString("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+  });
+  assert.throws(
+    () =>
+      run(s, {
+        ...base,
+        key: uuid(),
+        when: new Date(Date.now() + 2.5 * 864e5).toISOString(),
+      }),
+    /fechada nesse horário/,
+  );
+  let r = run(s, {
+    ...base,
+    key: uuid(),
+    when: tomorrow + "T12:00:00-03:00",
+  });
+  assert.ok(r.id);
+});
+
+test("pagamento de total zero, desconto excessivo e transferência por item", () => {
+  let s = state(),
+    adm = { name: "Ger", role: "gerente" };
+  run(s, { op: "open", key: uuid(), value: 0 }, adm);
+  let { id } = run(
+    s,
+    { op: "order", key: uuid(), table: "Mesa 1", items: [item(s, 25)] },
+    adm,
+  );
+  let o = s.orders.find((x) => x.id === id);
+  assert.throws(
+    () =>
+      run(
+        structuredClone(s),
+        {
+          op: "pay",
+          key: uuid(),
+          id,
+          discount: o.total + 1,
+          extra: 0,
+          pay: {},
+        },
+        adm,
+      ),
+    /desconto/,
+  );
+  // Transferência não depende da revisão da tela, mas confere o item.
+  run(
+    s,
+    { op: "order", key: uuid(), table: "Mesa 1", items: [item(s, 75)] },
+    adm,
+  );
+  assert.throws(
+    () =>
+      run(
+        s,
+        {
+          op: "transfer",
+          key: uuid(),
+          id,
+          table: "Mesa 2",
+          index: 0,
+          name: "X",
+        },
+        adm,
+      ),
+    /Dados atualizados/,
+  );
+  run(
+    s,
+    {
+      op: "transfer",
+      key: uuid(),
+      id,
+      table: "Mesa 2",
+      index: 1,
+      name: o.items[1].name,
+      rev: -1,
+    },
+    adm,
+  );
+  assert.equal(o.items.length, 1);
+  run(
+    s,
+    { op: "pay", key: uuid(), id, discount: o.total, extra: 0, pay: {} },
+    adm,
+  );
+  assert.equal(o.status, "Finalizado");
+});
+
+test("garçom não consulta clientes por telefone nem vê contato dos pedidos", () => {
+  let s = state();
+  run(s, {
+    op: "order",
+    key: uuid(),
+    type: "Retirada",
+    method: "Pix",
+    name: T,
+    phone: "11900000000",
+    items: [item(s, 25)],
+  });
+  let g = { name: "Gar", role: "garcom" };
+  assert.throws(
+    () => run(s, { op: "history", phone: "11900000000" }, g),
+    /Acesso/,
+  );
+  let r = run(s, { op: "read" }, g);
+  assert.equal(r.orders[0].phone, undefined);
+  assert.equal(r.orders[0].address, undefined);
+  assert.equal(
+    run(s, { op: "read" }, { name: "Cx", role: "caixa" }).orders[0].phone,
+    "11900000000",
   );
 });
