@@ -49,7 +49,9 @@ const $ = (x) => document.querySelector(x),
   key = () => crypto.randomUUID();
 let s,
   h,
-  auth = "",
+  // Acesso mantido somente nesta aba: recarregar não desconecta o operador,
+  // fechar a aba ou tocar em Sair encerra.
+  auth = (admin && sessionStorage.getItem("doceAuth")) || "",
   page = admin ? "Pedidos" : "Loja",
   cat = "",
   q = "",
@@ -65,7 +67,9 @@ let s,
   date = "",
   channel = "",
   end = "",
-  fav = JSON.parse(localStorage.fav || "[]");
+  fav = JSON.parse(localStorage.fav || "[]"),
+  loginError = "",
+  revCheck = true;
 function save() {
   (admin ? sessionStorage : localStorage).setItem(
     "bag" + admin,
@@ -82,14 +86,32 @@ async function api(op, data = {}) {
       ...(auth ? { Authorization: "Bearer " + auth } : {}),
     },
     body: JSON.stringify({ op, rev: s?.rev, key: key(), ...data }),
+  }).catch(() => {
+    throw Error("Sem conexão. Confira a internet e tente novamente.");
   });
-  let x = await r.json();
+  let x = await r.json().catch(() => ({
+    error: "Sem resposta do servidor. Confira a conexão e tente novamente.",
+  }));
   if (x.error) throw Error(x.error);
   return x;
 }
 async function refresh(force = false) {
   try {
-    let a = await api("read");
+    // Sem mudanças no servidor, evita reler o documento completo.
+    if (!force && s && revCheck) {
+      let r = await api("rev").catch(() => (revCheck = false));
+      if (r?.rev === s.rev) return;
+    }
+    let a = await api("read").catch((e) => {
+      // Senha errada ou acesso desativado: volta ao formulário de entrada.
+      if (auth && e.message === "Acesso inválido") {
+        auth = "";
+        sessionStorage.removeItem("doceAuth");
+        loginError = e.message;
+        return api("read");
+      }
+      throw e;
+    });
     if (
       !force &&
       (d.open ||
@@ -107,7 +129,10 @@ async function refresh(force = false) {
     last = top;
     s = a;
     h = s.shop;
-    draw();
+    if (admin && auth && s.role) sessionStorage.setItem("doceAuth", auth);
+    if (!admin) reconcile();
+    if (admin || force) draw();
+    else redraw();
   } catch (e) {
     if (force)
       main.innerHTML =
@@ -133,6 +158,14 @@ async function act(op, data) {
   } catch (e) {
     if (admin) alert(e.message);
     else notice(e.message);
+    // Dados mudaram no servidor: recarrega para o operador refazer com a
+    // situação atual, e para o cliente ver preços, taxas e disponibilidade.
+    if (/^(Dados|Preço|Produto|Estoque|Atendimento)/.test(e.message)) {
+      if (admin) d.close();
+      busy = false;
+      await refresh(true);
+      if (!admin && d.open && cart.length) basket();
+    }
   } finally {
     busy = false;
   }
@@ -148,12 +181,13 @@ function draw() {
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
+      (loginError ? '<p role="alert">' + esc(loginError) + "</p>" : "") +
       btn("Primeiro acesso", "setupForm()") +
       field("user", "Usuário") +
       field("pass", "Senha", "", "password") +
       btn(
         "Entrar",
-        "auth=encodeURIComponent(JSON.stringify([v('user'),v('pass')]));refresh(true)",
+        "loginError='';auth=encodeURIComponent(JSON.stringify([v('user'),v('pass')]));refresh(true)",
         "gold",
       );
     return;
@@ -181,7 +215,7 @@ function draw() {
       tabs
         .map((t) => btn(t, "go('" + t + "')", page === t ? "on" : ""))
         .join("") +
-      btn("Sair", "location.reload()")
+      btn("Sair", "sessionStorage.removeItem('doceAuth');location.reload()")
     : "<header>" +
       btn("☰", "info()") +
       '<img src="' +
@@ -422,7 +456,7 @@ const line = (i) =>
   "<p>" +
   i.qty +
   " × " +
-  esc(admin?i.name:tidy(i.name)) +
+  esc(admin ? i.name : tidy(i.name)) +
   " · " +
   money(i.qty * i.price) +
   "<br>" +
@@ -524,6 +558,9 @@ const day = (t) =>
   order = (id) => s.orders.find((o) => o.id === id),
   pretty = (x) => "<pre>" + esc(json(x)) + "</pre>",
   printBtn = btn("Imprimir", "window.print()");
+// Painel abre no dia atual (horário de São Paulo). Pedidos em andamento
+// aparecem sempre, mesmo de dias anteriores.
+if (admin) date = end = day(Date.now());
 function panel() {
   let html = "<h2>" + page + "</h2>",
     cash = s.cash.find((x) => x.who === s.who && !x.closed);
@@ -547,7 +584,7 @@ function panel() {
         .reverse()
         .filter(
           (o) =>
-            period(o.at) &&
+            (live(o) || period(o.at)) &&
             norm(o.status).includes(norm(filter)) &&
             norm(o.type).includes(norm(channel)),
         )
@@ -651,6 +688,9 @@ function card(o) {
         (o.changeFor ? " · Troco para " + money(o.changeFor) : "") +
         (o.paid ? " · Recebido manualmente" : " · Sem recebimento") +
         "</b>") +
+    (s.role === "cozinha" && o.paid && live(o)
+      ? "<b>Pago · finalize ao entregar</b>"
+      : "") +
     btn("Comanda", "receipt(" + id + ",0)") +
     (s.role === "cozinha"
       ? ""
@@ -661,6 +701,7 @@ function card(o) {
           "Em preparo",
           "Pronto",
           ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
+          ...(o.paid ? ["Finalizado"] : []),
         ]
           .map((t) =>
             btn(t, "act('status',{id:" + id + ",status:'" + t + "'})"),
@@ -668,17 +709,19 @@ function card(o) {
           .join("") +
         (s.role === "cozinha"
           ? ""
-          : btn(
-              "Cancelar",
-              "act('status',{id:" +
-                id +
-                ",status:'Cancelado',reason:prompt('Motivo')})",
-            ) +
-            (o.table
-              ? btn("Transferir", "transfer(" + id + ")") +
-                btn("Pré-conta", "receipt(" + id + ",1)")
-              : "") +
-            btn("Receber e finalizar", "pay(" + id + ")", "gold"))
+          : o.paid
+            ? btn("Comprovante", "receipt(" + id + ",2)")
+            : btn(
+                "Cancelar",
+                "act('status',{id:" +
+                  id +
+                  ",status:'Cancelado',reason:prompt('Motivo')})",
+              ) +
+              (o.table
+                ? btn("Transferir", "transfer(" + id + ")") +
+                  btn("Pré-conta", "receipt(" + id + ",1)")
+                : "") +
+              btn("Receber e finalizar", "pay(" + id + ")", "gold"))
       : o.paid
         ? btn("Comprovante", "receipt(" + id + ",2)")
         : "") +
@@ -769,7 +812,11 @@ function client(j) {
       field("co", "Notas internas", c.note) +
       btn(
         "Salvar",
-        "act('client',{client:{name:v('cn'),phone:v('cp'),address:v('ca'),note:v('co')}})",
+        "act('client',{old:" +
+          JSON.stringify(c.phone || "") +
+          ",edit:" +
+          JSON.stringify(c.phone ? "" : c.name || "") +
+          ",client:{name:v('cn'),phone:v('cp'),address:v('ca'),note:v('co')}})",
       ) +
       s.orders
         .filter((o) => c.phone && o.phone === c.phone)
@@ -873,6 +920,13 @@ function saveProduct() {
 }
 function report() {
   let paid = s.orders.filter((o) => o.paid && period(o.paid)),
+    cancelled = s.orders.filter(
+      (o) => o.status === "Cancelado" && period(o.at),
+    ),
+    moves = s.cash.flatMap((c) =>
+      c.moves.filter((m) => m.reason && period(m.at)),
+    ),
+    cents = (a, f) => a.reduce((x, o) => x + (f(o) || 0), 0),
     total = 0,
     methods = new Map(),
     items = new Map(),
@@ -888,8 +942,16 @@ function report() {
     vendas: money(total),
     pedidosPagos: paid.length,
     ticket: money(total / (paid.length || 1)),
-    cancelados: s.orders.filter((o) => o.status === "Cancelado" && period(o.at))
-      .length,
+    descontos: money(cents(paid, (o) => o.discount)),
+    acrescimos: money(cents(paid, (o) => o.extra)),
+    taxasEntrega: money(cents(paid, (o) => o.fee)),
+    cancelados: cancelled.length,
+    valorCancelado: money(cents(cancelled, (o) => o.total)),
+    suprimentos: money(cents(moves, (m) => (m.withdraw ? 0 : m.value))),
+    sangrias: money(cents(moves, (m) => (m.withdraw ? m.value : 0))),
+    emAbertoSemRecebimento: s.orders.filter(
+      (o) => !o.paid && live(o) && period(o.at),
+    ).length,
     metodosCentavos: [...methods],
     canaisCentavos: [...channels],
     produtos: [...items].sort((a, b) => b[1] - a[1]),

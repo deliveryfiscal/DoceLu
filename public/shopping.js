@@ -390,6 +390,10 @@ function groupHints(p) {
           inputs.forEach((y) => {
             if (y !== x) y.checked = false;
           });
+        else if (x.checked && inputs.filter((y) => y.checked).length > g.max) {
+          x.checked = false;
+          notice("Escolha no máximo " + g.max + " em " + g.name);
+        }
         update();
         $("#qty").oninput();
       }),
@@ -606,3 +610,48 @@ document.addEventListener(
   },
   true,
 );
+// Mantém a sacola coerente com o cardápio atual: remove itens indisponíveis
+// ou com complemento desativado e atualiza preços alterados pela loja.
+function reconcile() {
+  let changedLines = 0,
+    next = cart.filter((i) => {
+      let p = prod(i.id);
+      if (!p?.active) return !++changedLines;
+      let price = p.price,
+        ok =
+          (i.options || []).length <= p.groups.length &&
+          p.groups.every((g, j) => {
+            let a = i.options?.[j] || [];
+            if (a.length < g.min || a.length > g.max) return false;
+            return a.every((l) => {
+              let o = g.options[l];
+              if (!o || o.active === false) return false;
+              price += o.price;
+              return true;
+            });
+          });
+      if (!ok) return !++changedLines;
+      if (price !== i.price) {
+        i.price = price;
+        changedLines++;
+      }
+      return true;
+    });
+  if (!changedLines) return;
+  cart = next;
+  token = key();
+  save();
+  setTimeout(
+    () =>
+      notice(
+        "Sua sacola foi atualizada com os preços e a disponibilidade atuais.",
+      ),
+    50,
+  );
+}
+setInterval(() => {
+  if (!admin && !document.hidden) refresh();
+}, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!admin && !document.hidden) refresh();
+});

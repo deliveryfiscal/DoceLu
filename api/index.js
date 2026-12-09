@@ -82,7 +82,7 @@ export default async function handler(req, res) {
           e.constructor === Error &&
           !e.code &&
           e.message.length < 110 &&
-          /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados)/.test(
+          /^(Confira|Acesso|Banco|Abra|Estoque|Preço|Atendimento|Dados|Você|Informe|Telefone|Produto|Pedido|Observação|Endereço|Motivo|Descrição|Notas)/.test(
             e.message,
           )
             ? e.message

@@ -31,7 +31,28 @@ const num = (x) => {
     check(Number.isSafeInteger(x) && x >= 0 && x < 1e9);
     return x;
   },
-  sum = (a) => a.reduce((s, x) => s + x, 0);
+  sum = (a) => a.reduce((s, x) => s + x, 0),
+  text = (x, max, m) => {
+    check(x == null || (typeof x === "string" && x.length <= max), m);
+    return String(x ?? "").trim();
+  },
+  flag = (x) => {
+    check(x == null || typeof x === "boolean");
+    return !!x;
+  },
+  names = (a) => {
+    check(
+      Array.isArray(a) &&
+        a.length <= 50 &&
+        a.every((x) => typeof x === "string" && x.trim() && x.length <= 40) &&
+        new Set(a).size === a.length,
+    );
+    return a;
+  };
+// Operações que dependem da tela atual do operador e exigem a revisão vigente.
+// As demais validam o próprio estado (pago, cancelado, estoque) e podem ser
+// repetidas sobre dados novos sem sobrescrever alterações de outra pessoa.
+export const guarded = ["shop", "product", "stock", "transfer"];
 export function run(s, b, user) {
   let { op, id } = b,
     role = user?.role,
@@ -66,6 +87,7 @@ export function run(s, b, user) {
       }),
     };
   }
+  if (op === "rev") return { rev: s.rev };
   if (op === "read")
     return {
       shop,
@@ -87,13 +109,26 @@ export function run(s, b, user) {
         ? s.orders.map((x) =>
             sell
               ? x
-              : (({ id, at, name, type, items, status }) => ({
+              : (({
                   id,
                   at,
                   name,
                   type,
+                  table,
+                  when,
                   items,
                   status,
+                  paid,
+                }) => ({
+                  id,
+                  at,
+                  name,
+                  type,
+                  table,
+                  when,
+                  items,
+                  status,
+                  paid,
                 }))(x),
           )
         : [],
@@ -105,9 +140,10 @@ export function run(s, b, user) {
   let key = who + "/" + b.key;
   if (s.seen[key]) return s.seen[key];
   check(
-    op === "order" || b.rev === s.rev,
+    !guarded.includes(op) || b.rev === s.rev,
     "Dados atualizados. Reabra a operação.",
   );
+  if (b.reason != null) b.reason = text(b.reason, 200, "Motivo muito longo");
   let stock = (p, q) => {
     if (p.stock != null) {
       p.stock += q;
@@ -119,8 +155,38 @@ export function run(s, b, user) {
   switch (op) {
     case "shop":
       check(manager);
-      check(Array.isArray(b.shop.methods) && Array.isArray(b.shop.tables));
-      Object.values(b.shop.zones).forEach(num);
+      let n = b.shop;
+      check(n && typeof n === "object" && !Array.isArray(n));
+      for (let k of ["open", "schedule", "pickup", "delivery"])
+        check(
+          typeof n[k] === "boolean",
+          "Confira " + k + ": use true ou false",
+        );
+      for (let k of [
+        "name",
+        "logo",
+        "address",
+        "phone",
+        "hours",
+        "message",
+        "estimate",
+        "whatsapp",
+        "pixInstructions",
+      ])
+        text(n[k], 500, "Confira " + k);
+      check(n.name?.trim(), "Confira name");
+      names(n.methods);
+      names(n.tables);
+      check(n.sections == null || names(n.sections), "Confira sections");
+      check(
+        n.zones &&
+          typeof n.zones === "object" &&
+          !Array.isArray(n.zones) &&
+          Object.keys(n.zones).length <= 100 &&
+          Object.keys(n.zones).every((k) => k.trim() && k.length <= 60),
+        "Confira zones",
+      );
+      Object.values(n.zones).forEach(num);
       check(
         s.orders.every(
           (x) =>
@@ -134,11 +200,35 @@ export function run(s, b, user) {
     case "product": {
       check(manager);
       let p = b.product;
-      num(p.price);
-      check(p.name && p.cat && Array.isArray(p.groups));
+      check(p && typeof p === "object");
+      check(
+        Number.isSafeInteger(p.price) && p.price >= 0 && p.price < 1e9,
+        "Confira o preço",
+      );
+      check(text(p.name, 120) && text(p.cat, 60), "Confira nome e categoria");
+      text(p.desc, 1000, "Descrição muito longa");
+      text(p.photo, 300, "Confira a foto");
+      check(
+        Number.isSafeInteger(p.rank) && Number.isSafeInteger(p.low),
+        "Confira ordem e alerta de estoque: use números inteiros",
+      );
+      check(p.low >= 0, "Confira o alerta de estoque");
+      for (let k of ["featured", "active", "web", "pos", "block"])
+        p[k] = flag(p[k]);
+      check(Array.isArray(p.groups) && p.groups.length <= 20);
       for (let g of p.groups) {
-        check(num(g.min) <= num(g.max));
-        g.options.forEach((v) => num(v.price));
+        check(
+          text(g.name, 80) &&
+            Array.isArray(g.options) &&
+            g.options.length <= 50 &&
+            num(g.min) <= num(g.max) &&
+            g.min <= g.options.filter((v) => v.active !== false).length,
+          "Confira os complementos",
+        );
+        g.options.forEach((v) => {
+          num(v.price);
+          check(text(v.name, 80), "Confira os complementos");
+        });
       }
       let old = s.products.find((x) => x.id === p.id);
       if (old) Object.assign(old, { ...p, stock: old.stock });
@@ -151,22 +241,44 @@ export function run(s, b, user) {
       break;
     }
     case "stock": {
-      check(manager && b.reason);
+      check(manager && b.reason, "Informe o motivo do ajuste");
       let p = s.products.find((x) => x.id === id);
+      check(p);
       p.stock = b.value === null ? null : num(b.value);
       break;
     }
-    case "client":
-      check(sell && b.client.name);
-      s.clients = s.clients.filter((x) => x.phone !== b.client.phone);
-      s.clients.push(b.client);
+    case "client": {
+      check(sell && b.client && typeof b.client === "object");
+      let c = {
+        name: text(b.client.name, 80, "Confira o nome"),
+        phone: text(b.client.phone, 25, "Confira o telefone"),
+        address: text(b.client.address, 300, "Confira o endereço"),
+        note: text(b.client.note, 500, "Notas muito longas"),
+      };
+      check(c.name, "Informe o nome");
+      check(
+        !c.phone || c.phone.replace(/\D/g, "").length >= 10,
+        "Confira o telefone com DDD",
+      );
+      let old = text(b.old, 25);
+      // Edição: substitui somente o registro original (pelo telefone anterior
+      // ou, sem telefone, pelo nome). Telefone já usado por outro cliente é recusado.
+      let same = (x) =>
+        old ? x.phone === old : b.edit ? !x.phone && x.name === b.edit : false;
+      check(
+        !c.phone || !s.clients.some((x) => x.phone === c.phone && !same(x)),
+        "Telefone já cadastrado para outro cliente",
+      );
+      s.clients = s.clients.filter((x) => !same(x));
+      s.clients.push(c);
       break;
+    }
     case "open":
       check(sell && !cash);
       s.cash.push({ who, at, expected: { Dinheiro: num(b.value) }, moves: [] });
       break;
     case "move":
-      check(sell && cash && b.reason);
+      check(sell && cash && b.reason, "Abra o caixa e informe o motivo");
       cash.expected.Dinheiro += (b.withdraw ? -1 : 1) * num(b.value);
       check(cash.expected.Dinheiro >= 0);
       cash.moves.push({ ...b, at });
@@ -191,18 +303,35 @@ export function run(s, b, user) {
           "Atendimento indisponível",
         );
         check(
-          b.name?.trim() &&
-            b.phone?.replace(/\D/g, "").length >= 10 &&
+          text(b.name, 80, "Confira o nome") &&
+            text(b.phone, 25, "Confira o telefone").replace(/\D/g, "").length >=
+              10 &&
             shop.methods.includes(b.method),
+          "Confira nome, WhatsApp e pagamento",
         );
         if (delivery) {
-          check(b.address && Object.hasOwn(shop.zones, b.zone));
+          check(
+            text(b.address, 200, "Endereço muito longo") &&
+              Object.hasOwn(shop.zones, b.zone),
+            "Confira o endereço e o bairro",
+          );
           fee = num(shop.zones[b.zone]);
         }
       }
+      text(b.name, 80, "Confira o nome");
+      text(b.phone, 25, "Confira o telefone");
+      text(b.when, 40, "Confira o agendamento");
+      check(
+        Array.isArray(b.items) && b.items.length <= 60,
+        "Confira os itens da sacola",
+      );
       let items = b.items.map((i) => {
-        let p = s.products.find((x) => x.id === i.id);
-        check(p?.active && p[web ? "web" : "pos"] && num(i.qty) > 0);
+        let p = s.products.find((x) => x.id === i?.id);
+        check(
+          p?.active && p[web ? "web" : "pos"] && num(i.qty) > 0 && i.qty <= 999,
+          "Produto indisponível ou quantidade inválida. Atualize a sacola.",
+        );
+        text(i.note, 200, "Observação muito longa");
         let price = p.price,
           extras = [];
         p.groups.forEach((g, j) => {
@@ -245,6 +374,7 @@ export function run(s, b, user) {
           t.total = total(t);
           t.status = "Novo";
           out.id = t.id;
+          o = t;
           break;
         }
       }
@@ -327,11 +457,10 @@ export function run(s, b, user) {
       break;
     }
     case "status":
+      check(cook, "Acesso inválido");
       check(
-        cook &&
-          o &&
-          !o.paid &&
-          !["Cancelado", "Transferido"].includes(o.status),
+        o && !["Cancelado", "Transferido", "Finalizado"].includes(o.status),
+        "Pedido não encontrado ou já encerrado",
       );
       check(
         [
@@ -340,7 +469,9 @@ export function run(s, b, user) {
           "Pronto",
           ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
         ].includes(b.status) ||
-          (sell && b.status === "Cancelado" && b.reason),
+          (o.paid && b.status === "Finalizado") ||
+          (sell && !o.paid && b.status === "Cancelado" && b.reason),
+        "Confira a situação. Pedido pago não pode ser cancelado aqui.",
       );
       o.status = b.status;
       if (o.status === "Cancelado")
@@ -372,7 +503,13 @@ export function run(s, b, user) {
       }
       o.paid = at;
       o.pay = b.pay;
-      o.status = "Finalizado";
+      // Mesa fecha no recebimento. Balcão, retirada e entrega pagos antes do
+      // preparo continuam na fila até ficarem prontos e serem finalizados.
+      if (
+        o.type === "Mesa" ||
+        ["Pronto", "Saiu para entrega"].includes(o.status)
+      )
+        o.status = "Finalizado";
       cash.moves.push({ id, at, pay: b.pay });
       break;
     default:

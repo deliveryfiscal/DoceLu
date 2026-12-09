@@ -1,0 +1,280 @@
+// Regressões da auditoria de homologação.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initial, run } from "./engine.js";
+import { execute } from "./management.js";
+
+const admin = { name: "Teste admin", role: "admin" },
+  cook = { name: "Teste cozinha", role: "cozinha" },
+  T = "TESTE VENDRA — NÃO PRODUZIR",
+  uuid = () => crypto.randomUUID();
+function store() {
+  let x = initial();
+  Object.assign(x.shop, {
+    open: true,
+    pickup: true,
+    methods: ["Dinheiro", "Pix"],
+    tables: ["Mesa 1", "Mesa 2"],
+  });
+  return x;
+}
+const web = (extra = {}) => ({
+  op: "order",
+  key: uuid(),
+  name: T,
+  phone: "11900000000",
+  type: "Retirada",
+  method: "Dinheiro",
+  items: [{ id: 1, qty: 1, price: 2000 }],
+  ...extra,
+});
+const call = (x, op, data, u = admin) =>
+  run(x, { op, key: uuid(), rev: x.rev, ...data }, u);
+
+test("operações do caixa e da cozinha não falham por pedido novo", () => {
+  let x = store(),
+    stale = x.rev;
+  call(x, "open", { value: 0 });
+  let { id } = run(x, web(), null);
+  run(x, web(), null);
+  run(x, { op: "status", key: uuid(), rev: stale, id, status: "Aceito" }, cook);
+  run(
+    x,
+    {
+      op: "pay",
+      key: uuid(),
+      rev: stale,
+      id,
+      discount: 0,
+      extra: 0,
+      pay: { Dinheiro: 2000 },
+    },
+    admin,
+  );
+  assert.equal(x.orders[0].paid != null, true);
+  // Edição de cadastro continua protegida contra sobrescrita.
+  assert.throws(
+    () =>
+      run(
+        x,
+        { op: "stock", key: uuid(), rev: stale, id: 1, value: 3, reason: T },
+        admin,
+      ),
+    /Dados atualizados/,
+  );
+});
+
+test("textos longos e listas excessivas são recusados", () => {
+  let x = store();
+  assert.throws(() => run(x, web({ name: "x".repeat(81) }), null));
+  assert.throws(() =>
+    run(
+      x,
+      web({ items: [{ id: 1, qty: 1, price: 2000, note: "x".repeat(201) }] }),
+      null,
+    ),
+  );
+  assert.throws(() =>
+    run(
+      x,
+      web({ items: Array(61).fill({ id: 1, qty: 1, price: 2000 }) }),
+      null,
+    ),
+  );
+  assert.throws(() =>
+    run(x, web({ items: [{ id: 1, qty: 1000, price: 2000 }] }), null),
+  );
+  assert.equal(x.orders.length, 0);
+});
+
+test("cadastro de clientes sem perda nem duplicação", () => {
+  let x = store();
+  call(x, "client", { client: { name: T + " A", phone: "" } });
+  call(x, "client", { client: { name: T + " B", phone: "" } });
+  assert.equal(x.clients.length, 2);
+  call(x, "client", { client: { name: T + " C", phone: "11911111111" } });
+  call(x, "client", {
+    old: "11911111111",
+    client: { name: T + " C", phone: "11922222222" },
+  });
+  assert.deepEqual(
+    x.clients.filter((c) => c.name === T + " C").map((c) => c.phone),
+    ["11922222222"],
+  );
+  assert.throws(
+    () =>
+      call(x, "client", { client: { name: "Outro", phone: "11922222222" } }),
+    /já cadastrado/,
+  );
+  call(x, "client", {
+    edit: T + " A",
+    client: { name: T + " A2", phone: "" },
+  });
+  assert.deepEqual(x.clients.map((c) => c.name).sort(), [
+    T + " A2",
+    T + " B",
+    T + " C",
+  ]);
+});
+
+test("cozinha vê a mesa e acompanha pedido pago no balcão", () => {
+  let x = store();
+  call(x, "open", { value: 0 });
+  let mesa = call(x, "order", {
+    items: [{ id: 1, qty: 1, price: 2000, note: "sem açúcar" }],
+    table: "Mesa 2",
+  });
+  call(x, "order", {
+    items: [{ id: 1, qty: 1, price: 2000 }],
+    table: "Mesa 2",
+  });
+  let k = run(x, { op: "read" }, cook).orders.find((o) => o.id === mesa.id);
+  assert.equal(k.table, "Mesa 2");
+  assert.equal(k.items.length, 2);
+  assert.equal(x.orders[0].history.length, 2);
+  let { id } = call(x, "order", { items: [{ id: 1, qty: 1, price: 2000 }] });
+  call(x, "pay", { id, discount: 0, extra: 0, pay: { Pix: 2000 } });
+  let o = x.orders.find((o) => o.id === id);
+  assert.equal(o.status, "Novo");
+  call(x, "status", { id, status: "Em preparo" }, cook);
+  call(x, "status", { id, status: "Pronto" }, cook);
+  assert.throws(() =>
+    call(x, "status", { id, status: "Cancelado", reason: T }),
+  );
+  call(x, "status", { id, status: "Finalizado" }, cook);
+  assert.throws(() => call(x, "status", { id, status: "Pronto" }, cook));
+  assert.throws(() =>
+    call(x, "pay", { id, discount: 0, extra: 0, pay: { Pix: 2000 } }),
+  );
+  // Pedido pronto é finalizado no recebimento; mesa fecha ao receber.
+  let w = run(x, web(), null);
+  call(x, "status", { id: w.id, status: "Pronto" }, cook);
+  call(x, "pay", { id: w.id, discount: 0, extra: 0, pay: { Dinheiro: 2000 } });
+  assert.equal(x.orders.find((o) => o.id === w.id).status, "Finalizado");
+  call(x, "pay", { id: mesa.id, discount: 0, extra: 0, pay: { Pix: 4000 } });
+  assert.equal(x.orders.find((o) => o.id === mesa.id).status, "Finalizado");
+  // Só o pedido não pago pode ser finalizado pelo recebimento.
+  let n = run(x, web(), null);
+  assert.throws(() =>
+    call(x, "status", { id: n.id, status: "Finalizado" }, cook),
+  );
+});
+
+test("configuração e produto com tipos inválidos são recusados", () => {
+  let x = store();
+  let bad = (shop) => () => call(x, "shop", { shop: { ...x.shop, ...shop } });
+  assert.throws(bad({ open: "false" }));
+  assert.throws(bad({ methods: ["Pix", "Pix"] }));
+  assert.throws(bad({ methods: [7] }));
+  assert.throws(bad({ tables: [""] }));
+  assert.throws(bad({ zones: { Centro: -1 } }));
+  assert.throws(bad({ zones: { Centro: 3.5 } }));
+  assert.throws(bad({ name: "" }));
+  call(x, "shop", {
+    shop: { ...x.shop, delivery: true, zones: { Centro: 500 } },
+  });
+  let p = x.products[0];
+  let badP = (q) => () => call(x, "product", { product: { ...p, ...q } });
+  assert.throws(badP({ rank: null }));
+  assert.throws(badP({ low: -1 }));
+  assert.throws(badP({ active: "sim" }));
+  assert.throws(badP({ price: -100 }));
+  assert.throws(badP({ price: 10.5 }));
+  assert.throws(badP({ name: "" }));
+  assert.throws(badP({ desc: "x".repeat(1001) }));
+  assert.throws(
+    badP({
+      groups: [
+        { name: "G", min: 2, max: 2, options: [{ name: "A", price: 0 }] },
+      ],
+    }),
+  );
+  call(x, "product", { product: { ...p, price: 2150, desc: "Teste" } });
+  assert.equal(x.products[0].price, 2150);
+});
+
+test("administrador não remove o próprio acesso", () => {
+  let x = store();
+  let owner = { name: "Dono", role: "admin" };
+  execute(
+    x,
+    {
+      op: "staff",
+      rev: x.rev,
+      name: "Dono",
+      role: "admin",
+      password: "senha-teste-123",
+      enabled: true,
+    },
+    admin,
+  );
+  for (let change of [{ enabled: false }, { role: "caixa", enabled: true }])
+    assert.throws(
+      () =>
+        execute(
+          x,
+          { op: "staff", rev: x.rev, name: "Dono", role: "admin", ...change },
+          owner,
+        ),
+      /próprio acesso/,
+    );
+  execute(
+    x,
+    {
+      op: "staff",
+      rev: x.rev,
+      name: "Dono",
+      role: "admin",
+      enabled: true,
+      password: "nova-senha-teste-1",
+    },
+    owner,
+  );
+});
+
+test("modo remoto reaplica após gravação concorrente sem duplicar", async () => {
+  let state = store(),
+    reads = 0,
+    racing = true;
+  process.env.SUPABASE_URL = "http://teste";
+  process.env.DOCE_SYNC_SECRET = "x";
+  globalThis.fetch = async (url, init) => {
+    let { action, payload } = JSON.parse(init.body),
+      reply = (status, body) => ({
+        ok: status === 200,
+        json: async () => structuredClone(body),
+      });
+    if (action === "read" || action === "menu") {
+      reads++;
+      let snapshot = structuredClone(state);
+      // Simula outro pedido gravado entre a leitura e a gravação.
+      if (racing) {
+        racing = false;
+        run(state, web(), null);
+      }
+      return reply(200, snapshot);
+    }
+    if (action === "write") {
+      if (payload.rev !== state.rev) return reply(400, { message: "conflict" });
+      state = payload.state;
+      return reply(200, true);
+    }
+  };
+  let { remote } = await import("./remote.js");
+  let body = web();
+  let r = await remote(body);
+  assert.equal(reads, 2);
+  assert.equal(state.orders.length, 2);
+  assert.deepEqual(await remote(body), r);
+  assert.equal(state.orders.length, 2);
+  // Último item: o segundo comprador recebe estoque insuficiente, não conflito.
+  state.products[0].stock = 1;
+  state.products[0].block = true;
+  let results = await Promise.allSettled([remote(web()), remote(web())]);
+  assert.deepEqual(
+    results.map((x) => x.status),
+    ["fulfilled", "rejected"],
+  );
+  assert.match(results[1].reason.message, /Estoque insuficiente/);
+  assert.equal(state.products[0].stock, 0);
+});

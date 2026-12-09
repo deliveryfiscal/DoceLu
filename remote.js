@@ -16,21 +16,37 @@ export async function sync(action, payload = {}) {
   });
   if (!r.ok) {
     let e = await r.json().catch(() => ({}));
-    throw Error(
+    let x = Error(
       e.message === "conflict"
         ? "Dados atualizados. Reabra a operação."
         : e.message === "denied"
           ? "Acesso inválido"
           : "Banco indisponível",
     );
+    x.conflict = e.message === "conflict";
+    throw x;
   }
   return r.json();
 }
 export async function remote(b, header) {
+  // Consulta leve usada pela atualização automática: só a revisão atual.
+  if (b.op === "rev") return sync("rev");
   if (b.op === "track") {
     check(Array.isArray(b.tokens) && b.tokens.length <= 50);
     return sync("track", { tokens: b.tokens });
   }
+  // Gravação concorrente: relê e reaplica a operação sobre o estado novo.
+  // A chave de idempotência e as validações do motor evitam duplicidade, e
+  // operações que exigem a revisão da tela continuam sendo recusadas.
+  for (let attempt = 1; ; attempt++)
+    try {
+      return await apply(b, header);
+    } catch (e) {
+      if (!e.conflict || attempt >= 5 || b.op === "setup") throw e;
+      await new Promise((ok) => setTimeout(ok, 40 * attempt * Math.random()));
+    }
+}
+async function apply(b, header) {
   const s = await sync(!header && b.op === "read" ? "menu" : "read"),
     rev = s.rev,
     u = login(s, header);

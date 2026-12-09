@@ -48,6 +48,9 @@ export function execute(s, b, u) {
     let { name, role, password, enabled } = b;
     check(
       u.role === "admin" &&
+        typeof name === "string" &&
+        name.trim() === name &&
+        name.length <= 40 &&
         name &&
         name !== "Site" &&
         !roots().some((x) => x.name === name) &&
@@ -55,8 +58,16 @@ export function execute(s, b, u) {
     );
     s.staff ??= [];
     let old = s.staff.find((x) => x.name === name);
+    // Impede que o administrador logado remova o próprio acesso.
     check(
-      password?.length >= 12 || (old && !password),
+      name !== u.name || (role === "admin" && enabled),
+      "Você não pode desativar nem rebaixar o próprio acesso",
+    );
+    check(
+      (typeof password === "string" &&
+        password.length >= 12 &&
+        password.length <= 200) ||
+        (old && !password),
       "Confira a senha. Mínimo de 12 caracteres.",
     );
     let salt = randomUUID(),

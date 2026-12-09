@@ -22,6 +22,18 @@ Em Configurações → Equipe, o administrador cadastra operadores com senha ind
 
 A produção usa remote.js com SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e DOCE_SYNC_SECRET restritos ao servidor. Este modo tem precedência sobre DATABASE_URL. O banco mantém um documento de operação privado com controle de revisão para impedir sobrescrita concorrente. Fotos novas ficam em doce_private.photos e são servidas pela API. As fotos iniciais estão no Git. A consulta do cardápio lê apenas configuração, catálogo e revisão.
 
+Após tracking.sql, aplique rev.sql uma vez (somente acrescenta a consulta leve de revisão usada pela atualização automática; sem ele o painel continua funcionando, relendo o documento completo).
+
 Primeiro acesso do proprietário: no SQL Editor do projeto dedicado execute apenas SELECT codigo FROM doce_private.primeiro_acesso; e use o resultado em /painel → Primeiro acesso. Escolha usuário e senha próprios. A transação consome o código uma única vez. Não compartilhe o código. O login da equipe é independente da senha Supabase. Gerencie operadores em Configurações → Equipe.
 
 Para reproduzir em outro projeto vazio, substitua HASH_PLACEHOLDER no modelo remote.sql.template pelo SHA-256 hexadecimal de um segredo aleatório de 32 bytes codificado em hexadecimal (calcule sobre o texto). Execute o modelo e inicialize a linha 1 com o JSON de initial() de engine.js. Nunca aplique novamente sobre a base existente. schema.sql corresponde somente ao modo alternativo de conexão direta.
+
+## Regras operacionais revisadas na auditoria
+
+- Pedidos simultâneos são reaplicados automaticamente no servidor; o segundo comprador do último item recebe "Estoque insuficiente".
+- Status, recebimento, caixa e clientes não exigem a tela atualizada; produtos, estoque, configurações, equipe e transferência continuam protegidos contra sobrescrita.
+- Pedido de balcão, retirada ou entrega pago antes do preparo continua na fila da cozinha até ser marcado Pronto e Finalizado. Mesa fecha no recebimento. Pedido pago não é cancelado pelo painel (estorno é manual).
+- Limites: nome 80, telefone 25, endereço 200, observação 200 caracteres, 60 linhas por pedido e 999 unidades por linha.
+- O administrador não pode desativar nem rebaixar o próprio acesso.
+- O acesso ao painel fica salvo somente na aba aberta; Sair ou fechar a aba encerra.
+- Testes: npm test (motor e regressões da auditoria em audit.test.js).
