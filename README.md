@@ -39,4 +39,8 @@ Para reproduzir em outro projeto vazio, substitua HASH_PLACEHOLDER no modelo rem
 - O administrador não pode desativar nem rebaixar o próprio acesso.
 - Sessão do painel: cookie doce_session HttpOnly, SameSite=Strict, Secure na Vercel, caminho /api, validade de 12 horas, assinado com HMAC (SESSION_SECRET ou, na falta, DOCE_SYNC_SECRET). Usuário e senha não ficam no navegador. Trocar a senha ou desativar o operador encerra as sessões dele. Sair apaga o cookie. A vitrine nunca usa a sessão.
 - Tentativas de login: 5 erros por usuário e endereço IP em 15 minutos bloqueiam por 15 minutos; 30 erros por usuário ou por IP também bloqueiam. A contagem fica em doce_private.login_attempts, compartilhada por todas as instâncias da Vercel. Login correto zera o contador do usuário naquele IP.
-- Testes: npm test (motor e regressões da auditoria em audit.test.js).
+- A função da API roda em gru1 (São Paulo), mesma região do banco (vercel.json). Conflitos de gravação simultânea são repetidos automaticamente por até 8 segundos.
+- O som de pedido novo toca mesmo com formulário aberto ou campo em digitação; o título da aba mostra "● Novo pedido" até a tela atualizar.
+- Erros internos não exibidos ao usuário ficam nos logs da função na Vercel (sem o corpo da requisição).
+- Capacidade medida em ambiente isolado (documento ativo estável em cerca de 0,4 MB com 1 mil a 20 mil pedidos no histórico): 5 operadores e pedidos do site por 30 s sem falhas. Rajadas de dezenas de gravações no mesmo segundo ainda podem pedir para refazer a operação.
+- Testes: npm test (motor, sessão, arquivo e regressões da auditoria).
