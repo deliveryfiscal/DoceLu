@@ -380,7 +380,17 @@ dialog .thermal {
 }
 dialog .thermal * { font-weight: 700; }
 dialog .thermal small { font-size: inherit; }
-dialog .thermal .customLogo { width: 34mm; height: auto; object-fit: contain; margin: 0 auto 2mm; }
+/* Reforça os traços claros na bobina, inclusive no quadro de impressão automática. */
+dialog .thermal .customLogo {
+  display: block;
+  width: min(92%, 50mm);
+  height: auto;
+  object-fit: contain;
+  margin: 0 auto 2mm;
+  filter: grayscale(1) brightness(.67) contrast(20)
+    drop-shadow(.12mm 0 0 black) drop-shadow(0 .12mm 0 black);
+  print-color-adjust: exact;
+}
 .thermal .slipTitle {
   border-top: 3px double;
   border-bottom: 1px dashed;
