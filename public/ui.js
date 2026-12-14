@@ -42,6 +42,7 @@ const $ = (x) => document.querySelector(x),
     p.photo ? '<img loading="lazy" alt="" src="' + esc(p.photo) + '">' : "",
   json = (x) => JSON.stringify(x, null, 2),
   show = (h) => {
+    if (admin) d.oninput = null;
     d.innerHTML = btn("× Fechar", "d.close()") + h;
     d.showModal();
     d.scrollTop = 0;
@@ -172,6 +173,10 @@ async function act(op, data) {
   try {
     let r = await api(op, data);
     d.close();
+    if (op === "product" && !data.product.id) {
+      cat = q = "";
+      showArchived = false;
+    }
     if (op === "order") {
       if (!admin) rememberOrder(r.id);
       cart = [];
@@ -182,9 +187,21 @@ async function act(op, data) {
       else if (data.table) {
         tableSel = "";
         notice(data.table + ": enviado para a cozinha");
-      } else alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
+      } else if (data.counterPayment) {
+        page = "PDV";
+        q = cat = "";
+        notice("Venda #" + r.id + " recebida · " + money(data.expected));
+      } else {
+        tableSel = "";
+        filter = channel = "";
+        date = end = day(Date.now());
+        notice("Pedido #" + r.id + " registrado. Pagamento pendente.");
+      }
     }
     await refresh(true);
+    if (admin && op === "order") scrollTo(0, 0);
+    if (admin && ["shop", "product", "avail"].includes(op))
+      notice(op === "shop" ? "Configurações salvas" : "Produto atualizado");
   } catch (e) {
     if (admin) alert(e.message);
     else notice(e.message);
@@ -205,6 +222,7 @@ async function act(op, data) {
   }
 }
 function go(p) {
+  if (p !== "Produtos") showArchived = false;
   page = p;
   q = cat = "";
   draw();
@@ -213,7 +231,7 @@ function go(p) {
 const largePanel = matchMedia("(min-width: 992px)");
 let panelStyle;
 if (admin) {
-  largePanel.addEventListener("change", () => {
+  matchMedia("(min-width: 768px)").addEventListener("change", () => {
     if (
       s?.role &&
       !d.open &&
@@ -226,7 +244,9 @@ if (admin) {
 }
 function draw() {
   if (!admin) return storefront();
-  const desktop = largePanel.matches;
+  const desktop = innerWidth >= 768;
+  const railY = $(".rail")?.scrollTop || 0;
+  const bagY = $(".basketLines")?.scrollTop || 0;
   if (desktop && !panelStyle) {
     panelStyle = document.createElement("link");
     panelStyle.rel = "stylesheet";
@@ -331,7 +351,23 @@ function draw() {
     };
     list();
   } else panel();
-  if (desktop) arrangeOffice(tabs);
+  if (desktop) {
+    arrangeOffice(tabs);
+    $(".rail").scrollTop = railY;
+    if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
+  }
+  if (page === "Produtos" && s.role === "admin") {
+    const toggle = block(
+      "archiveTools",
+      btn(
+        showArchived ? "Ver produtos" : "Arquivados",
+        "showArchived=!showArchived;cat=q='';draw()",
+      ),
+    );
+    ($("#search").closest(".findBar") || $("#search").parentElement).append(
+      toggle,
+    );
+  }
 }
 function category(i) {
   cat = [...new Set(s.products.map((p) => p.cat))][i - 1] || "";
@@ -377,6 +413,7 @@ function list() {
     s.products
       .filter(
         (p) =>
+          (page === "Produtos" ? !!p.archived === showArchived : !p.archived) &&
           (!cat || p.cat === cat) &&
           norm(p.name).includes(norm(q)) &&
           (page !== "Favoritos" || fav.includes(p.id)) &&
@@ -387,7 +424,13 @@ function list() {
         (p) =>
           (page === "Produtos" ? '<div class="pitem">' : "") +
           '<button class="item" onclick="' +
-          (page === "Produtos" ? "editProduct" : "detail") +
+          (page === "Produtos"
+            ? p.archived
+              ? "archiveProduct"
+              : "editProduct"
+            : page === "PDV" && innerWidth >= 768
+              ? "posAdd"
+              : "detail") +
           "(" +
           p.id +
           ')">' +
@@ -408,8 +451,10 @@ function list() {
           '</span><strong class="gold">+</strong></button>' +
           (page === "Produtos"
             ? btn(
-                p.active ? "Pausar" : "Reativar",
-                "toggleProduct(" + p.id + ")",
+                p.archived ? "Restaurar" : p.active ? "Pausar" : "Reativar",
+                (p.archived ? "archiveProduct(" : "toggleProduct(") +
+                  p.id +
+                  ")",
                 p.active ? "" : "gold",
               ) + "</div>"
             : ""),
@@ -526,11 +571,14 @@ function add(id, k) {
     if (k >= 0) basket();
   }
 }
-function changed() {
+function changed(keepIndex) {
   token = key();
   save();
-  if (admin) draw();
-  else redraw();
+  if (admin) {
+    draw();
+    const lines = $(".basketLines");
+    if (lines && keepIndex == null) lines.scrollTop = lines.scrollHeight;
+  } else redraw();
 }
 const line = (i) =>
   "<p>" +
@@ -544,32 +592,134 @@ const line = (i) =>
   " " +
   esc(i.note) +
   "</p>";
+function posAdd(id) {
+  const p = prod(id);
+  if (!p?.active) return alert("Produto pausado. Reative em Produtos.");
+  if (p.groups.length) return detail(id);
+  const k = cart.findIndex(
+    (i) => i.id === id && i.price === p.price && !i.note && !i.extras.length,
+  );
+  if (k >= 0) return posQty(k, 1);
+  if (
+    p.block &&
+    p.stock != null &&
+    p.stock <= cart.filter((i) => i.id === id).reduce((a, i) => a + i.qty, 0)
+  )
+    return alert("Estoque insuficiente.");
+  cart.push({
+    id,
+    name: p.name,
+    qty: 1,
+    price: p.price,
+    extras: [],
+    options: [],
+    note: "",
+  });
+  changed();
+}
+function posQty(k, by) {
+  const i = cart[k],
+    p = prod(i.id);
+  if (
+    by > 0 &&
+    (i.qty >= 999 ||
+      (p?.block &&
+        p.stock != null &&
+        cart.filter((x) => x.id === i.id).reduce((a, x) => a + x.qty, 0) >=
+          p.stock))
+  )
+    return alert("Confira a quantidade e o estoque.");
+  i.qty += by;
+  if (!i.qty) cart.splice(k, 1);
+  changed(k);
+}
 function bag() {
   if (!admin) return basket();
+  const delivery =
+    h.delivery &&
+    Object.keys(h.zones).length &&
+    ["admin", "gerente", "caixa"].includes(s.role);
   show(
-    "<h2>Sacola</h2>" +
-      cart
-        .map(
-          (i, k) =>
-            line(i) +
-            btn("Editar", "detail(" + i.id + "," + k + ")") +
-            btn("Remover", "cart.splice(" + k + ",1);changed();bag()"),
-        )
-        .join("") +
-      "<b>Subtotal " +
-      money(sub()) +
-      "</b>" +
+    "<h2>Conferir pedido</h2>" +
       (cart.length
-        ? "<label>Atendimento" +
-          sel("table", ["Balcão", ...h.tables]) +
+        ? "<details " +
+          (largePanel.matches ? "" : "open") +
+          "><summary>Itens (" +
+          cart.reduce((a, i) => a + i.qty, 0) +
+          ")</summary>" +
+          cart
+            .map(
+              (i, k) =>
+                line(i) +
+                btn("Editar", "detail(" + i.id + "," + k + ")") +
+                btn("Remover", "cart.splice(" + k + ",1);changed();bag()"),
+            )
+            .join("") +
+          "</details>" +
+          "<label>Atendimento" +
+          pick(
+            "table",
+            [
+              ["", "Balcão"],
+              ...(delivery ? [["delivery", "Entrega"]] : []),
+              ...h.tables.map((t, j) => ["t" + j, t]),
+            ],
+            tableSel ? "t" + h.tables.indexOf(tableSel) : "",
+          ) +
           "</label>" +
+          '<div id="deliveryFields" hidden><label>Bairro' +
+          pick("area", [
+            ["", "Selecionar bairro"],
+            ...Object.entries(h.zones).map(([k, fee]) => [
+              k,
+              k + " · " + money(fee),
+            ]),
+          ]) +
+          "</label>" +
+          field("streetPos", "Rua, número e complemento") +
+          "</div>" +
           field("customer", "Nome (opcional)") +
           field("phone", "Telefone (opcional)") +
           (s.clients.length ? btn("Selecionar cliente", "choose()") : "") +
+          '<h3 id="posTotal"></h3>' +
           btn("Lançar pedido", "submitOrder()", "gold")
         : "Sua sacola está vazia."),
   );
-  if (tableSel && $("#table")) $("#table").value = tableSel;
+  if (!cart.length) return;
+  const update = () => {
+    const ship = v("table") === "delivery";
+    $("#deliveryFields").hidden = !ship;
+    $("#customer").parentElement.firstChild.nodeValue = ship
+      ? "Nome"
+      : "Nome (opcional)";
+    $("#phone").parentElement.firstChild.nodeValue = ship
+      ? "Telefone"
+      : "Telefone (opcional)";
+    $("#posTotal").textContent =
+      "Total " + money(sub() + (ship ? h.zones[v("area")] || 0 : 0));
+  };
+  $("#table").onchange = $("#area").onchange = update;
+  update();
+}
+function counterSale() {
+  if (!cart.length || tableSel) return;
+  if (!s.cash.some((c) => c.who === s.who && !c.closed)) {
+    show(
+      "<h2>Abra seu caixa</h2><p>A sacola ficará salva.</p>" +
+        btn("Ir para caixa", "d.close();go('Caixa')", "gold"),
+    );
+    return;
+  }
+  show(
+    "<h2>Venda de balcão</h2><p>Para itens entregues na hora, sem envio à cozinha.</p>" +
+      cart.map(line).join("") +
+      "<h3>Total " +
+      money(sub()) +
+      "</h3><label>Pagamento" +
+      sel("counterMethod", h.methods) +
+      "</label><p>Confirme só depois de receber o valor.</p>" +
+      btn("Confirmar recebimento", "submitOrder(true)", "gold"),
+  );
 }
 function choose() {
   let t = (prompt("Telefone ou nome do cliente") || "").trim(),
@@ -588,13 +738,36 @@ function choose() {
     $("#phone").value = c.phone;
   }
 }
-function submitOrder() {
+function submitOrder(fast = false) {
+  if (fast)
+    return act("order", {
+      key: token,
+      items: cart,
+      counterPayment: v("counterMethod"),
+      expected: sub(),
+      table: "",
+      name: "",
+      phone: "",
+    });
+  const ship = v("table") === "delivery",
+    zone = v("area");
+  if (
+    ship &&
+    (!zone ||
+      !v("streetPos") ||
+      !v("customer") ||
+      v("phone").replace(/\D/g, "").length < 10)
+  )
+    return alert("Confira bairro, endereço, nome e telefone.");
   act("order", {
     key: token,
     items: cart,
     name: v("customer"),
     phone: v("phone"),
-    table: $("#table").selectedIndex ? v("table") : "",
+    table: v("table").startsWith("t") ? h.tables[+v("table").slice(1)] : "",
+    ...(ship
+      ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
+      : {}),
   });
 }
 const day = (t) =>
@@ -1046,75 +1219,229 @@ function commitEdit(op) {
     alert("JSON inválido");
   }
 }
-let editing;
-function editProduct(id) {
-  let p = (editing = prod(id) || {
-    active: true,
-    web: true,
-    pos: true,
-    groups: [],
-    low: 0,
-    block: true,
-    rank: 99,
-  });
+let editing,
+  showArchived = false;
+function editProduct(id, copy = false) {
+  const source = prod(id);
+  const p = (editing = copy
+    ? {
+        ...source,
+        id: undefined,
+        name: source.name + " (cópia)",
+        stock: null,
+        featured: false,
+      }
+    : source || {
+        active: true,
+        web: true,
+        pos: true,
+        groups: [],
+        low: 0,
+        block: true,
+        rank: 99,
+        cat: cat || "",
+      });
+  const check = (k, label) =>
+    '<label><input id="' +
+    k +
+    '" type="checkbox" ' +
+    (p[k] ? "checked" : "") +
+    ">" +
+    label +
+    "</label>";
   show(
-    field("pn", "Nome", p.name) +
-      field("pc", "Categoria", p.cat) +
-      field("pd", "Descrição", p.desc) +
-      field("pp", "Preço em reais", (p.price || 0) / 100) +
-      field("ph", "Foto (URL ou caminho)", p.photo) +
-      '<label>Enviar foto<input type=file accept="image/*" onchange="photo(this)"></label>' +
-      field("rank", "Ordem", p.rank) +
-      field("low", "Alerta de estoque", p.low) +
-      Object.entries({
-        featured: "Destacar na vitrine",
-        active: "Disponível",
-        web: "Cardápio",
-        pos: "PDV",
-        block: "Bloquear estoque negativo",
-      })
-        .map(
-          ([k, t]) =>
-            '<label><input type=checkbox id="' +
-            k +
-            '" ' +
-            (p[k] ? "checked" : "") +
-            ">" +
-            t +
-            "</label>",
-        )
+    "<h2>" +
+      (p.id ? "Editar produto" : copy ? "Duplicar produto" : "Novo produto") +
+      "</h2>" +
+      '<div class="productForm">' +
+      field("pn", "Nome do produto", p.name) +
+      '<div class="pair"><label>Categoria<input id="pc" list="categories" placeholder="Escolha ou digite uma nova" value="' +
+      esc(p.cat) +
+      '"><datalist id="categories">' +
+      [...new Set(s.products.map((x) => x.cat))]
+        .map((x) => '<option value="' + esc(x) + '"></option>')
         .join("") +
-      "<p>Complementos: um grupo por linha, no formato <b>Nome (mín-máx): Opção, Opção +3,00</b>. Acrescente (indisponível) para pausar uma opção.</p>" +
-      '<textarea id="groups" rows="4" placeholder="Cobertura (1-1): Brigadeiro, Ninho +3,00">' +
-      esc(groupsText(p.groups)) +
-      "</textarea>" +
+      "</datalist></label>" +
+      field("pp", "Preço (R$)", p.price == null ? "" : reais(p.price)) +
+      "</div>" +
+      field("pd", "Descrição", p.desc) +
+      '<div class="visibility">' +
+      check("active", "Disponível") +
+      check("pos", "PDV") +
+      check("web", "Cardápio") +
+      "</div>" +
+      '<details><summary>Foto e destaque</summary><img id="previewPhoto" alt="Foto do produto" hidden><label>Escolher foto<input type="file" accept="image/*" onchange="photo(this)"></label>' +
+      field("ph", "Link da foto", p.photo) +
+      btn(
+        "Remover foto",
+        "document.querySelector('#ph').value='';previewPhoto()",
+      ) +
+      check("featured", "Destacar na vitrine") +
+      field("rank", "Ordem na lista", p.rank, "number") +
+      "</details>" +
+      "<details><summary>Estoque" +
+      (p.stock != null ? " · " + p.stock : "") +
+      "</summary>" +
+      field(
+        "balance",
+        "Quantidade atual (vazio para estoque livre)",
+        p.stock ?? "",
+        "number",
+      ) +
+      field("low", "Avisar quando restarem", p.low, "number") +
+      check("block", "Bloquear venda sem saldo") +
+      (p.id ? field("why", "Motivo do ajuste de quantidade") : "") +
+      "</details>" +
+      "<details><summary>Complementos (" +
+      p.groups.length +
+      ')</summary><div id="optionsEditor"></div>' +
+      btn("+ Grupo de complementos", "addGroup()") +
+      "</details>" +
+      (p.id
+        ? '<div class="moreProduct">' +
+          btn("Duplicar", "editProduct(" + id + ",true)") +
+          (s.role === "admin"
+            ? btn("Arquivar", "archiveProduct(" + id + ")")
+            : "") +
+          "</div>"
+        : "") +
+      "</div>" +
+      '<div class="saveLine">' +
       btn("Salvar produto", "saveProduct()", "gold") +
-      (id
-        ? field("balance", "Saldo (vazio desliga controle)", p.stock ?? "") +
-          field("why", "Motivo do ajuste") +
-          btn(
-            "Atualizar somente estoque",
-            "act('stock',{id:" +
-              id +
-              ",value:v('balance')===''?null:+v('balance'),reason:v('why')})",
-          )
-        : ""),
+      "</div>",
   );
+  $("#pp").inputMode = "decimal";
+  $("#ph").onchange = previewPhoto;
+  previewPhoto();
+  p.groups.forEach((g) => addGroup(g));
+}
+function previewPhoto() {
+  const img = $("#previewPhoto");
+  if (!img) return;
+  img.hidden = !v("ph");
+  if (img.hidden) img.removeAttribute("src");
+  else img.src = v("ph");
+}
+function addGroup(
+  g = { name: "", min: 0, max: 1, options: [{ name: "", price: 0 }] },
+) {
+  const el = block(
+    "optionGroup",
+    '<label>Grupo<input class="gn" placeholder="Ex.: Cobertura" value="' +
+      esc(g.name) +
+      '"></label><div class="pair"><label>Mínimo<input type="number" min="0" class="gmin" value="' +
+      Number(g.min) +
+      '"></label><label>Máximo<input type="number" min="1" class="gmax" value="' +
+      Number(g.max) +
+      '"></label></div><div class="optionList"></div>' +
+      btn("+ Opção", "addOption(this.parentElement)") +
+      btn("Remover grupo", "this.parentElement.remove()"),
+  );
+  $("#optionsEditor").append(el);
+  g.options.forEach((o) => addOption(el, o));
+}
+function addOption(el, o = { name: "", price: 0 }) {
+  el.querySelector(".optionList").append(
+    block(
+      "optionRow",
+      '<label>Opção<input class="oname" value="' +
+        esc(o.name) +
+        '"></label><label>Extra (R$)<input class="oprice" inputmode="decimal" value="' +
+        reais(o.price) +
+        '"></label><label><input class="onoff" type="checkbox" ' +
+        (o.active !== false ? "checked" : "") +
+        ">Ativa</label>" +
+        btn("Excluir", "this.parentElement.remove()"),
+    ),
+  );
+}
+function centsField(value) {
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(value.trim()))
+    throw Error("Confira o preço em reais. Exemplo: 12,50");
+  return Math.round(Number(value.replace(",", ".")) * 100);
+}
+function readGroups() {
+  return Array.from(d.querySelectorAll(".optionGroup"), (el) => {
+    const name = el.querySelector(".gn").value.trim(),
+      min = +el.querySelector(".gmin").value,
+      max = +el.querySelector(".gmax").value;
+    const options = Array.from(el.querySelectorAll(".optionRow"), (row) => ({
+      name: row.querySelector(".oname").value.trim(),
+      price: centsField(row.querySelector(".oprice").value),
+      active: row.querySelector(".onoff").checked,
+    }));
+    if (
+      !name ||
+      !options.length ||
+      options.some((o) => !o.name) ||
+      !Number.isInteger(min) ||
+      !Number.isInteger(max) ||
+      min < 0 ||
+      min > max ||
+      max < 1 ||
+      min > options.filter((o) => o.active).length
+    )
+      throw Error(
+        "Confira os nomes, opções ativas e limites dos complementos.",
+      );
+    return { name, min, max, options };
+  });
+}
+function archiveProduct(id) {
+  const p = prod(id);
+  if (!p || s.role !== "admin") return;
+  if (
+    !confirm(
+      (p.archived
+        ? "Restaurar com a disponibilidade anterior"
+        : "Arquivar sem apagar o histórico") +
+        " — " +
+        p.name +
+        "?",
+    )
+  )
+    return;
+  act("product", {
+    before: p,
+    product: p.archived
+      ? {
+          ...p,
+          ...(p.priorVisibility || { active: true, pos: true, web: true }),
+          priorVisibility: undefined,
+          archived: false,
+        }
+      : {
+          ...p,
+          archived: true,
+          priorVisibility: { active: p.active, pos: p.pos, web: p.web },
+        },
+  });
 }
 function saveProduct() {
   try {
+    if (!v("pn") || !v("pc")) throw Error("Preencha o nome e a categoria.");
+    const balance = v("balance") === "" ? null : +v("balance");
+    if (balance !== null && (!Number.isSafeInteger(balance) || balance < 0))
+      throw Error("Confira a quantidade em estoque.");
+    let adjust = {};
+    if (balance !== (editing.stock ?? null)) {
+      if (editing.id && !v("why"))
+        throw Error("Informe o motivo do ajuste de estoque.");
+      adjust = { balance, reason: editing.id ? v("why") : "Cadastro inicial" };
+    }
     act("product", {
+      ...adjust,
       before: editing.id ? editing : undefined,
       product: {
         ...editing,
         name: v("pn"),
         cat: v("pc"),
         desc: v("pd"),
-        price: n("pp"),
+        price: centsField(v("pp")),
         photo: v("ph"),
         rank: +v("rank"),
         low: +v("low"),
-        groups: parseGroups(v("groups")),
+        groups: readGroups(),
         ...Object.fromEntries(
           ["featured", "active", "web", "pos", "block"].map((k) => [
             k,
@@ -1124,7 +1451,7 @@ function saveProduct() {
       },
     });
   } catch (e) {
-    alert(e.message || "Confira os complementos");
+    alert(e.message);
   }
 }
 function report(src = hist || s) {
@@ -1241,6 +1568,10 @@ function staffEdit(name) {
   $("#staffPw").focus();
 }
 async function photo(input) {
+  if (!input.files.length) return;
+  const saveBtn = d.querySelector(".saveLine button");
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Enviando foto…";
   try {
     let img = await createImageBitmap(input.files[0]),
       c = document.createElement("canvas"),
@@ -1251,10 +1582,14 @@ async function photo(input) {
     let r = await api("upload", {
       image: c.toDataURL("image/webp", 0.84).split(",")[1],
     });
+    if (!input.isConnected) return;
     $("#ph").value = r.url;
-    alert("Foto enviada. Salve o produto.");
+    previewPhoto();
   } catch (e) {
     alert(e.message);
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Salvar produto";
   }
 }
 
@@ -1414,56 +1749,6 @@ function toggleProduct(id) {
   act("avail", { id, active: !p.active });
 }
 const reais = (c) => (c / 100).toFixed(2).replace(".", ",");
-function groupsText(gs = []) {
-  return gs
-    .map(
-      (g) =>
-        g.name +
-        " (" +
-        g.min +
-        "-" +
-        g.max +
-        "): " +
-        g.options
-          .map(
-            (o) =>
-              o.name +
-              (o.price ? " +" + reais(o.price) : "") +
-              (o.active === false ? " (indisponível)" : ""),
-          )
-          .join(", "),
-    )
-    .join("\n");
-}
-function parseGroups(text) {
-  return text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      let m = l.match(/^(.+?)\s*\((\d+)\s*-\s*(\d+)\)\s*:\s*(.+)$/);
-      if (!m) throw Error("Confira os complementos: " + l);
-      return {
-        name: m[1].trim(),
-        min: +m[2],
-        max: +m[3],
-        // Vírgula seguida de número é decimal do preço (+3,00), não separador.
-        options: m[4].split(/,(?!\d)/).map((x) => {
-          let off = /\(indispon[ií]vel\)/i.test(x),
-            y = x.replace(/\(indispon[ií]vel\)/i, "").trim(),
-            pm = y.match(/^(.*?)\s*\+\s*(\d+(?:[.,]\d{1,2})?)$/);
-          return {
-            name: (pm ? pm[1] : y).trim(),
-            price: pm
-              ? Math.round(parseFloat(pm[2].replace(",", ".")) * 100)
-              : 0,
-            ...(off ? { active: false } : {}),
-          };
-        }),
-      };
-    });
-}
-
 // ---------- Configurações ----------
 const weekdays = [
   "Domingo",
@@ -1534,8 +1819,34 @@ function settings() {
     btn("Configuração avançada (JSON)", 'editor("shop",h)')
   );
 }
+function addZone(name = "", fee = "") {
+  const row = block(
+    "zoneRow",
+    '<input aria-label="Bairro" placeholder="Bairro" value="' +
+      esc(name) +
+      '"><input aria-label="Taxa em reais" placeholder="R$" inputmode="decimal" value="' +
+      esc(fee) +
+      '">' +
+      btn("Excluir", "dirty=true;this.parentElement.remove()"),
+  );
+  $(".zoneRows").append(row);
+  if (!name) row.firstElementChild.focus();
+}
 function saveSettings() {
   try {
+    if ($(".zoneRows")) {
+      const names = new Set();
+      $("#zones").value = [...document.querySelectorAll(".zoneRow")]
+        .map((row) => {
+          const [a, b] = row.querySelectorAll("input"),
+            name = a.value.trim();
+          if (!name || name.includes("=") || names.has(norm(name)))
+            throw Error("Confira os bairros vazios ou repetidos.");
+          names.add(norm(name));
+          return name + " = " + reais(centsField(b.value));
+        })
+        .join("\n");
+    }
     let list = (k) =>
         v(k)
           .split(",")
@@ -1583,7 +1894,21 @@ function saveSettings() {
       "message",
     ])
       shop[k] = v(k);
-    act("shop", { shop, before: h });
+    if (shop.delivery && !Object.keys(zones).length)
+      throw Error("Inclua ao menos um bairro para habilitar entregas.");
+    if ($("#storeName")) shop.name = v("storeName");
+    const extraData = $("#legalName")
+      ? {
+          company: Object.fromEntries(
+            ["legalName", "tradeName", "cnpj", "contact", "cep"].map((k) => [
+              k,
+              v(k),
+            ]),
+          ),
+          previousCompany: s.company,
+        }
+      : {};
+    act("shop", { shop, before: h, ...extraData });
   } catch (e) {
     alert(e.message);
   }
@@ -2043,11 +2368,30 @@ function arrangeOffice(tabs) {
             "</small></div><b>" +
             money(i.qty * i.price) +
             "</b>" +
+            '<div class="qtyBtns">' +
+            btn("−", "posQty(" + j + ",-1)") +
+            "<span>" +
+            i.qty +
+            "</span>" +
+            btn("+", "posQty(" + j + ",1)") +
+            '</div><div class="lineTools">' +
             btn("Editar", "detail(" + i.id + "," + j + ")") +
-            btn("Remover", "cart.splice(" + j + ",1);changed()"),
+            btn("Remover", "cart.splice(" + j + ",1);changed(" + j + ")") +
+            "</div>",
         );
         lines.append(row);
       });
+      if (
+        cart.length &&
+        !tableSel &&
+        ["admin", "gerente", "caixa"].includes(s.role) &&
+        h.methods.length
+      ) {
+        bar.insertAdjacentHTML(
+          "beforeend",
+          btn("Receber no balcão", "counterSale()", "directSale"),
+        );
+      }
       receipt.append(lines, bar);
       body.append(receipt);
     } else bar.remove();
@@ -2068,6 +2412,7 @@ function arrangeOffice(tabs) {
         block(
           "settingsPanel",
           "<h3>Cadastro da empresa</h3>" +
+            field("storeName", "Nome exibido na loja", h.name) +
             [
               ["Razão social", c.legalName],
               ["Nome fantasia", c.tradeName],
@@ -2075,13 +2420,28 @@ function arrangeOffice(tabs) {
               ["Contato", c.contact],
               ["CEP", c.cep],
             ]
-              .map(([k, v]) => "<p>" + k + "<b>" + esc(v) + "</b></p>")
+              .map(([k, x], j) =>
+                field(
+                  ["legalName", "tradeName", "cnpj", "contact", "cep"][j],
+                  k,
+                  x,
+                ),
+              )
               .join(""),
         ),
       );
     }
     group("settingsActions", [...body.children]);
+    const zones = sections.querySelector("#zones");
+    zones.parentElement.hidden = true;
+    const rows = block("zoneRows");
+    zones.parentElement.before(
+      block("zonesTitle", "<strong>Bairros e taxas</strong>"),
+      rows,
+    );
+    rows.insertAdjacentHTML("afterend", btn("+ Bairro", "addZone()"));
     body.prepend(sections);
+    Object.entries(h.zones).forEach(([name, fee]) => addZone(name, reais(fee)));
   }
   if (page === "Clientes") {
     group("findBar", [...body.children].slice(0, 3));

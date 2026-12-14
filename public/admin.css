@@ -968,3 +968,336 @@
     margin-top: 22px;
   }
 }
+@media screen {
+  html.backoffice {
+    height: auto;
+    overflow-y: auto;
+    scroll-padding-block: 16px 95px;
+  }
+  .backoffice body,
+  .backoffice .desk,
+  .backoffice .office {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .backoffice .rail {
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #6f978a transparent;
+  }
+  .backoffice .rail > * {
+    flex-shrink: 0;
+  }
+  .backoffice .desk .item {
+    overflow: visible;
+    min-width: 0;
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .backoffice .desk .item span {
+    height: auto;
+    align-self: stretch;
+    overflow-wrap: anywhere;
+  }
+  .backoffice .desk .pitem .item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .backoffice .desk .pitem .item small {
+    display: block;
+    padding-top: 5px;
+  }
+  .backoffice .desk .pitem .item:after {
+    content: "Editar produto";
+    color: #125d48;
+    font-size: 13px;
+  }
+  .backoffice .desk .pitem .item:has(+ button.gold):after {
+    content: "";
+  }
+  .backoffice .desk .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(183px, 100%), 1fr));
+  }
+  .backoffice .desk .pitem {
+    min-width: 0;
+  }
+  .backoffice .desk .ticket,
+  .backoffice .desk .settingsPanel,
+  .backoffice .desk .cashPanel,
+  .backoffice .desk .findBar > * {
+    min-width: 0;
+  }
+  .backoffice .desk .settingsActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    position: static;
+  }
+  .backoffice .desk .settingsActions button:last-child {
+    float: none;
+  }
+  .backoffice .desk .settingsGrid {
+    align-items: start;
+  }
+  .backoffice .desk .settingsPanel:first-child {
+    grid-column: 1/-1;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  }
+  .backoffice .desk .settingsPanel:nth-child(2) {
+    grid-row: span 3;
+  }
+  .zoneRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 80px auto;
+    gap: 7px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .backoffice .zoneRow input {
+    padding: 8px;
+    margin: 0;
+    min-width: 0;
+  }
+  .backoffice .zoneRow button,
+  .backoffice .optionRow button {
+    padding: 7px;
+    color: #92352a;
+  }
+  .zonesTitle {
+    margin: 16px 0 8px;
+  }
+  .backoffice .zoneRows + button {
+    margin-bottom: 18px;
+  }
+  .backoffice dialog[open] {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px);
+    max-width: calc(100vw - 24px);
+    margin: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 20px 90px;
+    scrollbar-gutter: stable;
+    overflow-wrap: anywhere;
+  }
+  .backoffice dialog[open]:has(.productForm) {
+    width: 665px;
+    padding-bottom: 0;
+  }
+  .backoffice dialog[open] :is(.pair, .visibility, .optionRow) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .backoffice dialog[open] .visibility {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+  }
+  .backoffice dialog[open] .optionRow {
+    grid-template-columns: minmax(0, 1fr) 106px 74px auto;
+    align-items: center;
+  }
+  .backoffice dialog[open] .optionRow > * {
+    min-width: 0;
+  }
+  .backoffice dialog[open] .optionGroup {
+    padding-block: 12px;
+    border-block-start: 1px solid var(--line);
+    margin: 14px 0;
+  }
+  .backoffice .productForm details {
+    padding: 8px 15px;
+    box-shadow: none;
+    background: #f6f8f5;
+    border-radius: 12px;
+  }
+  .backoffice .productForm summary {
+    margin: 6px 0;
+  }
+  .backoffice .productForm details[open] summary {
+    margin-bottom: 16px;
+  }
+  .backoffice .productForm img {
+    max-width: 180px;
+    object-fit: contain;
+  }
+  .backoffice .saveLine {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0;
+    background: white;
+    border-top: 1px solid var(--line);
+    z-index: 1;
+  }
+  .backoffice .saveLine button {
+    margin: 0;
+  }
+  .backoffice .moreProduct {
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 12px;
+  }
+  .backoffice .moreProduct button:last-child {
+    color: #9e4735;
+  }
+  .backoffice .desk .basketPanel nav {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .backoffice .basketPanel .basketLines {
+    overflow-y: auto;
+    min-height: 0;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding-right: 4px;
+  }
+  .backoffice .desk .basketRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .backoffice .basketRow .lineTools {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 8px;
+  }
+  .backoffice .basketRow .qtyBtns {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .backoffice .basketRow .qtyBtns button {
+    font-size: 18px;
+    padding: 4px;
+    width: 34px;
+    height: 34px;
+  }
+  .backoffice .toast {
+    bottom: 18px;
+  }
+  .backoffice .t2 {
+    table-layout: fixed;
+  }
+  .backoffice .t2 td.n {
+    white-space: normal;
+  }
+  .backoffice
+    :is(.settingsGrid, .desk, .cashPanel)
+    :is(input, select, textarea) {
+    min-width: 0;
+  }
+  @media (min-width: 992px) {
+    .backoffice .office[data-page="PDV"] .desk .basketPanel {
+      max-height: calc(100dvh - 28px);
+      top: 14px;
+      min-height: 0;
+      overflow: auto;
+    }
+    .backoffice .basketPanel h3 {
+      flex: none;
+    }
+  }
+  @media (max-height: 520px) {
+    .backoffice .office[data-page="PDV"] .desk .basketPanel {
+      padding: 10px;
+    }
+    .backoffice .basketPanel h3 {
+      display: none;
+    }
+    .backoffice .desk .basketPanel nav button {
+      min-height: 34px;
+      padding: 6px;
+    }
+  }
+  @media (max-width: 991px) {
+    .backoffice .desk .basketPanel nav {
+      display: flex;
+      gap: 10px;
+    }
+    .backoffice .rail {
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+    .backoffice .rail .destinations {
+      flex-wrap: wrap;
+    }
+    .backoffice .rail > button {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+    }
+    .backoffice .destinations {
+      padding-right: 85px;
+    }
+    .backoffice .office[data-page="PDV"] {
+      padding-bottom: 100px;
+    }
+  }
+}
+.backoffice [hidden] {
+  display: none !important;
+}
+@media screen and (max-width: 991px) {
+  .backoffice .rail .destinations {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0;
+  }
+  .backoffice .rail > .destinations button,
+  .backoffice .rail > button {
+    min-width: 0;
+    font-size: 13px;
+    gap: 6px;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  .backoffice .rail > .destinations button svg {
+    width: 16px;
+  }
+  .backoffice .rail > button {
+    top: auto;
+    bottom: 11px;
+    right: 14px;
+    width: calc((100% - 52px) / 5);
+    position: absolute;
+  }
+  .backoffice .rail {
+    position: relative;
+  }
+  .backoffice .rail:not(:has(.destinations button:nth-of-type(9))) {
+    padding-right: 105px;
+  }
+  .backoffice .rail:not(:has(.destinations button:nth-of-type(9))) > button {
+    width: 80px;
+  }
+  .backoffice
+    .rail:not(:has(.destinations button:nth-of-type(9)))
+    .destinations {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+}
+@media screen {
+  .backoffice .desk .item span {
+    overflow-wrap: anywhere;
+  }
+  .backoffice .desk .settingsActions {
+    margin-bottom: 24px;
+  }
+  .backoffice .desk .basketRow button {
+    color: var(--pine);
+  }
+  .backoffice .desk .basketRow .lineTools button:last-child {
+    color: #99342a;
+  }
+  .backoffice .desk .basketPanel nav .directSale {
+    background: #ffcf7c;
+    color: #182e28;
+    border-color: #efc071;
+  }
+  .backoffice .desk .basketPanel nav .directSale:hover {
+    background: #ffbf50;
+  }
+}

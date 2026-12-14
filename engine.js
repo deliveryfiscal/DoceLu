@@ -378,6 +378,16 @@ export function run(s, b, user) {
             b.shop.tables.includes(x.table),
         ),
       );
+      if (b.company) {
+        check(
+          role === "admin" && same(s.company, b.previousCompany),
+          "Confira o cadastro da empresa antes de salvar",
+        );
+        const company = {};
+        for (const k of ["legalName", "tradeName", "contact", "cnpj", "cep"])
+          company[k] = text(b.company[k], 120);
+        s.company = company;
+      }
       s.shop = b.shop;
       break;
     case "product": {
@@ -414,12 +424,34 @@ export function run(s, b, user) {
         });
       }
       let old = s.products.find((x) => x.id === p.id);
-      if (old) Object.assign(old, { ...p, stock: old.stock });
+      let balance = old?.stock ?? null;
+      if (Object.hasOwn(b, "balance")) {
+        check(
+          !old || (old.stock ?? null) === (b.before?.stock ?? null),
+          "Saldo mudou. Reabra o produto para conferir.",
+        );
+        balance = b.balance === null ? null : num(b.balance);
+        check(
+          !old || balance === old.stock || b.reason,
+          "Informe o motivo do ajuste de estoque",
+        );
+      }
+      if (p.archived || old?.archived)
+        check(
+          role === "admin",
+          "Somente o administrador pode arquivar ou restaurar.",
+        );
+      if (p.archived) {
+        p.active = false;
+        p.web = false;
+        p.pos = false;
+      }
+      if (old) Object.assign(old, { ...p, stock: balance });
       else
         s.products.push({
           ...p,
-          id: Math.max(...s.products.map((x) => x.id)) + 1,
-          stock: null,
+          id: Math.max(0, ...s.products.map((x) => x.id)) + 1,
+          stock: balance,
         });
       break;
     }
@@ -482,7 +514,13 @@ export function run(s, b, user) {
       break;
     case "order": {
       let web = !sell,
-        type = web ? b.type : b.table ? "Mesa" : "Balcão",
+        type = web
+          ? b.type
+          : b.table
+            ? "Mesa"
+            : b.type === "Entrega" && cashier
+              ? "Entrega"
+              : "Balcão",
         delivery = type === "Entrega",
         fee = 0;
       if (web) {
@@ -499,14 +537,24 @@ export function run(s, b, user) {
             shop.methods.includes(b.method),
           "Confira nome, WhatsApp e pagamento",
         );
-        if (delivery) {
-          check(
-            text(b.address, 200, "Endereço muito longo") &&
-              Object.hasOwn(shop.zones, b.zone),
-            "Confira o endereço e o bairro",
-          );
-          fee = num(shop.zones[b.zone]);
-        }
+      }
+      if (delivery) {
+        check(
+          shop.delivery &&
+            text(b.name, 80) &&
+            text(b.phone, 25).replace(/\D/g, "").length >= 10,
+          "Confira nome e telefone da entrega",
+        );
+        check(
+          text(b.address, 200, "Endereço muito longo") &&
+            Object.hasOwn(shop.zones, b.zone),
+          "Confira o endereço e o bairro",
+        );
+        fee = num(shop.zones[b.zone]);
+        check(
+          web || b.fee === fee,
+          "Taxa alterada. Confira o bairro novamente.",
+        );
       }
       text(b.name, 80, "Confira o nome");
       text(b.phone, 25, "Confira o telefone");
@@ -617,6 +665,26 @@ export function run(s, b, user) {
             "Confira o agendamento: a loja está fechada nesse horário",
           );
         }
+      }
+      if (b.counterPayment != null) {
+        check(
+          !web &&
+            cashier &&
+            type === "Balcão" &&
+            cash &&
+            shop.methods.includes(b.counterPayment) &&
+            !Object.hasOwn(Object.prototype, b.counterPayment),
+          "Confira o caixa e a forma de pagamento",
+        );
+        check(o.total === b.expected, "Total alterado. Confira o pedido.");
+        const method = b.counterPayment;
+        o.paid = at;
+        o.pay = { [method]: o.total };
+        o.method = method;
+        o.status = "Finalizado";
+        cash.expected[method] = (cash.expected[method] || 0) + o.total;
+        cash.moves.push({ id: o.id, at, pay: o.pay });
+        o.history.push({ op: "pay", who, at, id: o.id });
       }
       s.orders.push(o);
       out.id = o.id;
@@ -781,7 +849,7 @@ export function run(s, b, user) {
       // Pausar/reativar produto com um toque (não altera outros campos).
       check(manager);
       let p = s.products.find((x) => x.id === id);
-      check(p && typeof b.active === "boolean");
+      check(p && !p.archived && typeof b.active === "boolean");
       p.active = b.active;
       break;
     }
