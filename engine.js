@@ -3,7 +3,7 @@ export const initial = () => ({
   products: structuredClone(catalog),
   shop: {
     name: "Doce Lu Bistrô",
-    logo: "/logo.jpg",
+    logo: "/doce-lu.webp",
     address:
       "Prefeito Carlos José Carlson, 200, Centro, Rio Grande da Serra - SP",
     phone: "",
@@ -319,6 +319,59 @@ export function run(s, b, user) {
   };
   let total = (x) =>
     sum(x.items.map((i) => i.qty * i.price)) + x.fee + x.extra - x.discount;
+  function setChange(order, cashAmount) {
+    delete order.changeFor;
+    if (!b.changeFor) return;
+    check(
+      cashAmount > 0 && num(b.changeFor) > cashAmount,
+      "Confira o valor para troco.",
+    );
+    order.changeFor = b.changeFor;
+  }
+  function pendingPayment(order) {
+    if (b.posMethod === undefined) return;
+    check(
+      typeof b.posMethod === "string" && shop.methods.includes(b.posMethod),
+      "Confira a forma de pagamento.",
+    );
+    order.method = b.posMethod;
+    setChange(
+      order,
+      order.method.trim().toLowerCase() === "dinheiro" ? order.total : 0,
+    );
+  }
+  function receive(payment) {
+    o.discount = num(b.discount);
+    o.extra = num(b.extra);
+    o.total = total(o);
+    check(o.total >= 0, "Confira o desconto: maior que o total");
+    num(o.total);
+    check(
+      payment &&
+        typeof payment === "object" &&
+        !Array.isArray(payment) &&
+        Object.keys(payment).length &&
+        sum(Object.values(payment).map(num)) === o.total,
+      "Confira a soma dos pagamentos",
+    );
+    for (let [k, v] of Object.entries(payment)) {
+      check(shop.methods.includes(k) && !Object.hasOwn(Object.prototype, k));
+      cash.expected[k] = (cash.expected[k] || 0) + v;
+    }
+    const actual = Object.keys(payment).filter((k) => payment[k]);
+    o.method = actual.join(", ");
+    setChange(
+      o,
+      sum(
+        actual
+          .filter((k) => k.trim().toLowerCase() === "dinheiro")
+          .map((k) => payment[k]),
+      ),
+    );
+    o.paid = at;
+    o.pay = payment;
+    cash.moves.push({ id: o.id, at, pay: o.pay });
+  }
   switch (op) {
     case "shop":
       check(manager);
@@ -378,6 +431,16 @@ export function run(s, b, user) {
             b.shop.tables.includes(x.table),
         ),
       );
+      if (b.company) {
+        check(
+          role === "admin" && same(s.company, b.previousCompany),
+          "Confira o cadastro da empresa antes de salvar",
+        );
+        const company = {};
+        for (const k of ["legalName", "tradeName", "contact", "cnpj", "cep"])
+          company[k] = text(b.company[k], 120);
+        s.company = company;
+      }
       s.shop = b.shop;
       break;
     case "product": {
@@ -414,12 +477,34 @@ export function run(s, b, user) {
         });
       }
       let old = s.products.find((x) => x.id === p.id);
-      if (old) Object.assign(old, { ...p, stock: old.stock });
+      let balance = old?.stock ?? null;
+      if (Object.hasOwn(b, "balance")) {
+        check(
+          !old || (old.stock ?? null) === (b.before?.stock ?? null),
+          "Saldo mudou. Reabra o produto para conferir.",
+        );
+        balance = b.balance === null ? null : num(b.balance);
+        check(
+          !old || balance === old.stock || b.reason,
+          "Informe o motivo do ajuste de estoque",
+        );
+      }
+      if (p.archived || old?.archived)
+        check(
+          role === "admin",
+          "Somente o administrador pode arquivar ou restaurar.",
+        );
+      if (p.archived) {
+        p.active = false;
+        p.web = false;
+        p.pos = false;
+      }
+      if (old) Object.assign(old, { ...p, stock: balance });
       else
         s.products.push({
           ...p,
-          id: Math.max(...s.products.map((x) => x.id)) + 1,
-          stock: null,
+          id: Math.max(0, ...s.products.map((x) => x.id)) + 1,
+          stock: balance,
         });
       break;
     }
@@ -482,7 +567,13 @@ export function run(s, b, user) {
       break;
     case "order": {
       let web = !sell,
-        type = web ? b.type : b.table ? "Mesa" : "Balcão",
+        type = web
+          ? b.type
+          : b.table
+            ? "Mesa"
+            : b.type === "Entrega" && cashier
+              ? "Entrega"
+              : "Balcão",
         delivery = type === "Entrega",
         fee = 0;
       if (web) {
@@ -499,14 +590,24 @@ export function run(s, b, user) {
             shop.methods.includes(b.method),
           "Confira nome, WhatsApp e pagamento",
         );
-        if (delivery) {
-          check(
-            text(b.address, 200, "Endereço muito longo") &&
-              Object.hasOwn(shop.zones, b.zone),
-            "Confira o endereço e o bairro",
-          );
-          fee = num(shop.zones[b.zone]);
-        }
+      }
+      if (delivery) {
+        check(
+          shop.delivery &&
+            text(b.name, 80) &&
+            text(b.phone, 25).replace(/\D/g, "").length >= 10,
+          "Confira nome e telefone da entrega",
+        );
+        check(
+          text(b.address, 200, "Endereço muito longo") &&
+            Object.hasOwn(shop.zones, b.zone),
+          "Confira o endereço e o bairro",
+        );
+        fee = num(shop.zones[b.zone]);
+        check(
+          web || b.fee === fee,
+          "Taxa alterada. Confira o bairro novamente.",
+        );
       }
       text(b.name, 80, "Confira o nome");
       text(b.phone, 25, "Confira o telefone");
@@ -552,6 +653,11 @@ export function run(s, b, user) {
         };
       });
       check(items.length);
+      if (b.posPay != null)
+        check(
+          cashier && cash && type !== "Mesa" && b.counterPayment == null,
+          "Confira o caixa e o atendimento.",
+        );
       if (type === "Mesa") {
         check(shop.tables.includes(b.table));
         // Cada lançamento na mesa é uma rodada: a cozinha vê só o que é novo
@@ -568,6 +674,7 @@ export function run(s, b, user) {
           delete t.bill;
           t.items.push(...items);
           t.total = total(t);
+          pendingPayment(t);
           t.status = "Novo";
           out.id = t.id;
           o = t;
@@ -594,6 +701,8 @@ export function run(s, b, user) {
         history: [],
       };
       o.total = num(total(o));
+      if (!web && b.posPay == null && b.counterPayment == null)
+        pendingPayment(o);
       if (web) {
         check(
           b.expected === undefined || b.expected === o.total,
@@ -617,6 +726,35 @@ export function run(s, b, user) {
             "Confira o agendamento: a loja está fechada nesse horário",
           );
         }
+      }
+      if (b.posPay != null) {
+        check(
+          total(o) + num(b.extra) - num(b.discount) === b.expected,
+          "Total alterado. Confira o pedido.",
+        );
+        receive(b.posPay);
+        if (!delivery) o.status = "Finalizado";
+        o.history.push({ op: "pay", who, at, id: o.id });
+      }
+      if (b.counterPayment != null) {
+        check(
+          !web &&
+            cashier &&
+            type === "Balcão" &&
+            cash &&
+            shop.methods.includes(b.counterPayment) &&
+            !Object.hasOwn(Object.prototype, b.counterPayment),
+          "Confira o caixa e a forma de pagamento",
+        );
+        check(o.total === b.expected, "Total alterado. Confira o pedido.");
+        const method = b.counterPayment;
+        o.paid = at;
+        o.pay = { [method]: o.total };
+        o.method = method;
+        o.status = "Finalizado";
+        cash.expected[method] = (cash.expected[method] || 0) + o.total;
+        cash.moves.push({ id: o.id, at, pay: o.pay });
+        o.history.push({ op: "pay", who, at, id: o.id });
       }
       s.orders.push(o);
       out.id = o.id;
@@ -704,22 +842,7 @@ export function run(s, b, user) {
           !["Cancelado", "Transferido"].includes(o.status),
         "Abra o caixa e confira o pedido",
       );
-      o.discount = num(b.discount);
-      o.extra = num(b.extra);
-      o.total = total(o);
-      check(o.total >= 0, "Confira o desconto: maior que o total");
-      check(
-        b.pay &&
-          typeof b.pay === "object" &&
-          sum(Object.values(b.pay).map(num)) === o.total,
-        "Confira a soma dos pagamentos",
-      );
-      for (let [k, v] of Object.entries(b.pay)) {
-        check(shop.methods.includes(k) && !Object.hasOwn(Object.prototype, k));
-        cash.expected[k] = (cash.expected[k] || 0) + v;
-      }
-      o.paid = at;
-      o.pay = b.pay;
+      receive(b.pay);
       // Mesa fecha no recebimento. Balcão, retirada e entrega pagos antes do
       // preparo continuam na fila até ficarem prontos e serem finalizados.
       if (
@@ -727,7 +850,7 @@ export function run(s, b, user) {
         ["Pronto", "Saiu para entrega"].includes(o.status)
       )
         o.status = "Finalizado";
-      cash.moves.push({ id, at, pay: b.pay });
+
       break;
     case "served": {
       // Garçom confirma que levou à mesa o que a cozinha deixou pronto.
@@ -773,7 +896,7 @@ export function run(s, b, user) {
       let p = s.products.find((x) => x.id === i.id);
       if (p) stock(p, i.qty);
       b.reason = b.reason + " · " + i.qty + " × " + i.name;
-      o.total = num(total(o));
+      o.total = total(o);
       if (!o.items.length) o.status = "Cancelado";
       break;
     }
@@ -781,7 +904,7 @@ export function run(s, b, user) {
       // Pausar/reativar produto com um toque (não altera outros campos).
       check(manager);
       let p = s.products.find((x) => x.id === id);
-      check(p && typeof b.active === "boolean");
+      check(p && !p.archived && typeof b.active === "boolean");
       p.active = b.active;
       break;
     }

@@ -42,6 +42,7 @@ const $ = (x) => document.querySelector(x),
     p.photo ? '<img loading="lazy" alt="" src="' + esc(p.photo) + '">' : "",
   json = (x) => JSON.stringify(x, null, 2),
   show = (h) => {
+    if (admin) d.oninput = null;
     d.innerHTML = btn("× Fechar", "d.close()") + h;
     d.showModal();
     d.scrollTop = 0;
@@ -103,14 +104,252 @@ async function api(op, data = {}) {
   if (x.error) throw Error(x.error);
   return x;
 }
+// Uma única estação de impressão. O servidor reserva cada comanda antes do
+// envio, inclusive quando há mais de uma aba com o mesmo perfil.
+const printerMode =
+  admin && new URLSearchParams(location.search).get("impressao") === "1";
+let station = "",
+  printing = false,
+  printerState,
+  printError = "",
+  testOK = false,
+  offered = false;
+if (admin) {
+  try {
+    station = localStorage.doceStation ||= key();
+  } catch {}
+}
+function printerLabel() {
+  const p = printerState;
+  if (printError) return "Verificar impressão";
+  if (!p?.active) return "Impressão";
+  if (!p.here) return "Impressão em outro PC";
+  if (!printerMode) return "Abrir pelo atalho";
+  if (printing) return "Imprimindo…";
+  if (p.next?.claimed) return "Conferir #" + p.next.id;
+  return p.count ? "Fila: " + p.count : "Impressão ativa";
+}
+function paintPrinter() {
+  const el = $("#printerBtn");
+  if (!el) return;
+  el.textContent = printerLabel();
+  el.classList.toggle(
+    "on",
+    !!printerState?.here &&
+      printerMode &&
+      !printError &&
+      !printerState?.next?.claimed,
+  );
+}
+function printerMenu() {
+  const p = printerState;
+  if (!p) return;
+  const manager = ["admin", "gerente"].includes(s.role);
+  const job = p.next;
+  show(
+    '<h2 id="printOptions">Impressão automática</h2>' +
+      (printError ? '<p role="alert">' + esc(printError) + "</p>" : "") +
+      (p.active
+        ? "<p>" +
+          (p.here ? "Este computador" : "Outro computador") +
+          " · " +
+          p.count +
+          " na fila" +
+          (p.last ? " · Último envio #" + p.last : "") +
+          "</p>"
+        : "<p>Desativada</p>") +
+      (!printerMode
+        ? '<p>No Windows, defina a impressora térmica como padrão. Extraia o ZIP e execute <b>DoceLu.cmd</b> uma vez. O painel abrirá ao entrar no Windows. Se a sessão expirar, entre novamente.</p><p><a download href="/DoceLu-Impressao.zip">Baixar atalho para Windows</a></p>'
+        : "<p>Mantenha o painel aberto e conectado pelo atalho. O teste deve sair na térmica sem pedir confirmação.</p>" +
+          btn("Imprimir teste", "testPrinter()", "", printing) +
+          (manager && !p.here
+            ? btn(
+                p.active ? "Transferir para este PC" : "Ativar neste PC",
+                "setPrinter('enable')",
+                "gold",
+                !testOK || !station || printing,
+              )
+            : "")) +
+      (!manager && !p.here
+        ? "<p>Um administrador ou gerente pode ativar a estação.</p>"
+        : "") +
+      (printerMode && p.here && job?.claimed && !printing
+        ? "<p>Confira se a comanda #" +
+          job.id +
+          " saiu antes de reenviar.</p>" +
+          btn(
+            "Já saiu",
+            "resolvePrint('done','" + job.job + "','" + job.claimed + "')",
+          ) +
+          btn(
+            "Reenviar",
+            "resolvePrint('retry','" + job.job + "','" + job.claimed + "')",
+          )
+        : "") +
+      (p.active && manager
+        ? btn("Desativar", "setPrinter('disable')", "", printing)
+        : "") +
+      "<p>Entram novos pedidos de preparo, inclusive entregas e rodadas de mesa. Vendas imediatas de balcão continuam com impressão manual.</p>",
+  );
+}
+async function printerAction(action, job, claimed) {
+  return api("printer", { station, action, job, claimed });
+}
+async function setPrinter(action) {
+  if (
+    action === "enable" &&
+    (!printerMode ||
+      !testOK ||
+      !confirm(
+        "O teste saiu na térmica sem janela de confirmação? Ativar a impressão neste PC?",
+      ))
+  )
+    return;
+  if (
+    action === "disable" &&
+    !confirm(
+      "Desativar a impressão da loja e retirar os pedidos pendentes da fila?",
+    )
+  )
+    return;
+  await resolvePrint(action);
+}
+async function resolvePrint(action, job, claimed) {
+  try {
+    await printerAction(action, job, claimed);
+    printError = "";
+    d.close();
+    await refresh(true);
+  } catch (e) {
+    alert(e.message);
+    d.close();
+    await refresh(true);
+  }
+}
+async function printSlip(html) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText =
+    "position:fixed;right:0;bottom:0;width:80mm;height:1px;opacity:0;pointer-events:none;border:0";
+  document.body.append(frame);
+  let timer;
+  try {
+    const doc = frame.contentDocument;
+    const css = doc.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "/style.css";
+    const loaded = new Promise((ok, fail) => {
+      css.onload = ok;
+      css.onerror = () => fail(Error("Falha no modelo da comanda."));
+      timer = setTimeout(
+        () => fail(Error("Tempo esgotado ao preparar a comanda.")),
+        15000,
+      );
+    });
+    doc.head.append(css);
+    const slip = doc.createElement("dialog");
+    slip.open = true;
+    slip.innerHTML = html;
+    doc.body.append(slip);
+    await loaded;
+    clearTimeout(timer);
+    const img = slip.querySelector("img");
+    if (img)
+      await Promise.race([
+        img.decode(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error("Falha ao carregar a logo.")),
+            12000,
+          );
+        }),
+      ]);
+    clearTimeout(timer);
+    await doc.fonts.ready;
+    const win = frame.contentWindow;
+    await new Promise((ok, fail) => {
+      win.onafterprint = ok;
+      timer = setTimeout(
+        () => fail(Error("Envio sem retorno. Confira a impressora.")),
+        60000,
+      );
+      win.print();
+    });
+  } finally {
+    clearTimeout(timer);
+    frame.remove();
+  }
+}
+async function testPrinter() {
+  if (printing || !printerMode) return;
+  printing = true;
+  testOK = false;
+  printError = "";
+  try {
+    await printSlip(
+      '<div class="thermal">' +
+        brand() +
+        '<div class="slipTitle">TESTE DE IMPRESSÃO</div>Doce Lu Bistrô<br>1234567890 · R$ 0,00<br>SEM VALOR FISCAL</div>',
+    );
+    testOK = true;
+  } catch (e) {
+    printError = e.message;
+  } finally {
+    printing = false;
+    paintPrinter();
+    if (d.open && d.querySelector("#printOptions")) printerMenu();
+  }
+}
+async function checkPrinter(a) {
+  if (!a.printer) {
+    printerState = null;
+    return;
+  }
+  printerState = a.printer;
+  paintPrinter();
+  if (!printerMode || printing || !station) return;
+  const job = a.printer.next;
+  if (!job || job.claimed) return;
+  printing = true;
+  paintPrinter();
+  try {
+    const claim = await printerAction("take", job.job);
+    if (!claim.order) {
+      printError = "";
+      return;
+    }
+    job.claimed = claim.claimed;
+    await printSlip(slipHTML(claim.order, job.round ? 3 : 0, a));
+    await printerAction("done", job.job, claim.claimed);
+    printError = "";
+  } catch (e) {
+    printError = "Confira a comanda #" + job.id + ". " + e.message;
+  } finally {
+    printing = false;
+    paintPrinter();
+    if (!printError) setTimeout(() => refresh(), 250);
+    else if (!d.open) notice(printError);
+  }
+}
+
 async function refresh(force = false) {
   try {
     // Sem mudanças no servidor, evita reler o documento completo.
     if (!force && s && revCheck && admin) {
       let r = await api("rev").catch(() => (revCheck = false));
-      if (r?.rev === s.rev) return;
+      if (r?.rev === s.rev) {
+        if (
+          printerMode &&
+          printerState?.next &&
+          !printing &&
+          !printerState.next.claimed
+        )
+          checkPrinter(s);
+        return;
+      }
     }
-    let a = await api("read");
+    let a = await api("read", admin ? { station } : {});
+    if (admin) checkPrinter(a);
     // Sessão vencida, desativada ou com senha trocada: volta à entrada.
     if (admin && a.expired && !a.role) {
       loginError = "Sessão encerrada. Entre novamente.";
@@ -148,6 +387,7 @@ async function refresh(force = false) {
       (d.open ||
         document.activeElement.matches("input,textarea,select") ||
         (admin && dirty && s?.role) ||
+        $(".posEditor") ||
         a.rev === s?.rev)
     )
       return;
@@ -160,6 +400,16 @@ async function refresh(force = false) {
     if (!admin) reconcile();
     if (admin || force) draw();
     else redraw();
+    if (
+      printerMode &&
+      !offered &&
+      a.printer &&
+      (!a.printer.here || a.printer.next?.claimed) &&
+      !d.open
+    ) {
+      offered = true;
+      printerMenu();
+    }
   } catch (e) {
     if (force)
       main.innerHTML =
@@ -172,19 +422,50 @@ async function act(op, data) {
   try {
     let r = await api(op, data);
     d.close();
+    if (op === "product" && !data.product.id) {
+      cat = q = "";
+      showArchived = false;
+    }
     if (op === "order") {
       if (!admin) rememberOrder(r.id);
       cart = [];
       token = key();
       save();
       page = admin ? (data.table ? "Mesas" : "Pedidos") : "Loja";
-      if (!admin) success(r.id, data);
+      if (admin) {
+        posDraft = {};
+        tableSel = "";
+        dirty = false;
+      }
+      if (admin && innerWidth >= 768) {
+        lastSale = r.id;
+        page = "PDV";
+        q = cat = filter = channel = "";
+        date = end = day(Date.now());
+        notice(
+          data.posPay
+            ? "Venda #" + r.id + " recebida · " + money(data.expected)
+            : "Pedido #" + r.id + " lançado",
+        );
+      } else if (!admin) success(r.id, data);
       else if (data.table) {
         tableSel = "";
         notice(data.table + ": enviado para a cozinha");
-      } else alert("Pedido nº " + r.id + " registrado. Pagamento pendente.");
+      } else if (data.counterPayment) {
+        page = "PDV";
+        q = cat = "";
+        notice("Venda #" + r.id + " recebida · " + money(data.expected));
+      } else {
+        tableSel = "";
+        filter = channel = "";
+        date = end = day(Date.now());
+        notice("Pedido #" + r.id + " registrado. Pagamento pendente.");
+      }
     }
     await refresh(true);
+    if (admin && op === "order") scrollTo(0, 0);
+    if (admin && ["shop", "product", "avail"].includes(op))
+      notice(op === "shop" ? "Configurações salvas" : "Produto atualizado");
   } catch (e) {
     if (admin) alert(e.message);
     else notice(e.message);
@@ -205,13 +486,48 @@ async function act(op, data) {
   }
 }
 function go(p) {
+  if (p !== "Produtos") showArchived = false;
   page = p;
   q = cat = "";
   draw();
   scrollTo(0, 0);
 }
+const largePanel = matchMedia("(min-width: 992px)");
+let panelStyle;
+if (admin) {
+  matchMedia("(min-width: 768px)").addEventListener("change", () => {
+    if (
+      s?.role &&
+      !d.open &&
+      !dirty &&
+      !busy &&
+      !document.activeElement.matches("input,select,textarea")
+    )
+      draw();
+  });
+}
 function draw() {
   if (!admin) return storefront();
+  const desktop = innerWidth >= 768;
+  const expanded = [
+    ...main.querySelectorAll(
+      ".ticketActions details[open], #closedOrders[open]",
+    ),
+  ].map((el) => el.id);
+  const railY = $(".rail")?.scrollTop || 0;
+  const listY = $("#list")?.scrollTop || 0,
+    catsY = $("main aside")?.scrollTop || 0;
+  const bagY = $(".basketLines")?.scrollTop || 0;
+  if (desktop && !panelStyle) {
+    panelStyle = document.createElement("link");
+    panelStyle.rel = "stylesheet";
+    panelStyle.href = "/admin.css";
+    document.head.append(panelStyle);
+  }
+  if (panelStyle) panelStyle.disabled = !desktop;
+  document.documentElement.classList.toggle("backoffice", desktop);
+  main.className = "";
+  delete main.dataset.page;
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
@@ -220,6 +536,8 @@ function draw() {
       field("user", "Usuário") +
       field("pass", "Senha", "", "password") +
       btn("Entrar", "signIn()", "gold");
+    if (desktop) arrangeLogin();
+    else main.insertAdjacentHTML("afterbegin", brand());
     return;
   }
   let mgr = ["admin", "gerente"].includes(s.role),
@@ -275,7 +593,7 @@ function draw() {
       "</aside><h2>" +
       (page === "Loja" ? "Nossas Delícias" : page) +
       "</h2>" +
-      (page === "PDV" && tableSel
+      (page === "PDV" && tableSel && innerWidth < 768
         ? '<p class="tablebar">Lançando para <b>' +
           esc(tableSel) +
           "</b>" +
@@ -302,13 +620,48 @@ function draw() {
     $("#search").oninput = () => {
       q = v("search");
       list();
+      $("#list").scrollTop = 0;
     };
     list();
   } else panel();
+  if (desktop) {
+    arrangeOffice(tabs);
+    for (const id of expanded) {
+      const el = document.getElementById(id);
+      if (el) el.open = true;
+    }
+    $(".rail").scrollTop = railY;
+    if ($("#list")) $("#list").scrollTop = listY;
+    if ($("main aside")) $("main aside").scrollTop = catsY;
+    if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
+  } else {
+    main.insertAdjacentHTML(
+      "afterbegin",
+      brand() +
+        (s.printer && printerMode
+          ? '<button id="printerBtn" onclick="printerMenu()">' +
+            printerLabel() +
+            "</button>"
+          : ""),
+    );
+  }
+  if (page === "Produtos" && s.role === "admin") {
+    const toggle = block(
+      "archiveTools",
+      btn(
+        showArchived ? "Ver produtos" : "Arquivados",
+        "showArchived=!showArchived;cat=q='';draw()",
+      ),
+    );
+    ($("#search").closest(".findBar") || $("#search").parentElement).append(
+      toggle,
+    );
+  }
 }
 function category(i) {
   cat = [...new Set(s.products.map((p) => p.cat))][i - 1] || "";
   list();
+  $("#list").scrollTop = 0;
   document
     .querySelectorAll("aside button")
     .forEach((b, j) => b.classList.toggle("on", i === j));
@@ -350,6 +703,7 @@ function list() {
     s.products
       .filter(
         (p) =>
+          (page === "Produtos" ? !!p.archived === showArchived : !p.archived) &&
           (!cat || p.cat === cat) &&
           norm(p.name).includes(norm(q)) &&
           (page !== "Favoritos" || fav.includes(p.id)) &&
@@ -360,7 +714,13 @@ function list() {
         (p) =>
           (page === "Produtos" ? '<div class="pitem">' : "") +
           '<button class="item" onclick="' +
-          (page === "Produtos" ? "editProduct" : "detail") +
+          (page === "Produtos"
+            ? p.archived
+              ? "archiveProduct"
+              : "editProduct"
+            : page === "PDV" && innerWidth >= 768
+              ? "posAdd"
+              : "detail") +
           "(" +
           p.id +
           ')">' +
@@ -381,8 +741,10 @@ function list() {
           '</span><strong class="gold">+</strong></button>' +
           (page === "Produtos"
             ? btn(
-                p.active ? "Pausar" : "Reativar",
-                "toggleProduct(" + p.id + ")",
+                p.archived ? "Restaurar" : p.active ? "Pausar" : "Reativar",
+                (p.archived ? "archiveProduct(" : "toggleProduct(") +
+                  p.id +
+                  ")",
                 p.active ? "" : "gold",
               ) + "</div>"
             : ""),
@@ -392,10 +754,23 @@ function list() {
 const prod = (id) => s.products.find((p) => p.id === id),
   sub = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
 function detail(id, k = -1) {
+  const inline = admin && page === "PDV" && !!$(".posBrowse");
+  const display = inline
+    ? (html) => {
+        const browse = $(".posBrowse");
+        browse.querySelector(".posEditor")?.remove();
+        browse.append(
+          block(
+            "posEditor",
+            btn("Voltar aos produtos", "this.parentElement.remove()") + html,
+          ),
+        );
+      }
+    : show;
   let p = prod(id),
     i = cart[k];
-  show(
-    pic(p) +
+  display(
+    (inline ? "" : pic(p)) +
       "<h2>" +
       esc(admin ? p.name : tidy(p.name)) +
       "</h2>" +
@@ -403,10 +778,12 @@ function detail(id, k = -1) {
       "<b>" +
       money(p.price) +
       "</b>" +
-      btn(
-        fav.includes(id) ? "♥ Remover favorito" : "♡ Favoritar",
-        "favorite(" + id + "," + k + ")",
-      ) +
+      (inline
+        ? ""
+        : btn(
+            fav.includes(id) ? "♥ Remover favorito" : "♡ Favoritar",
+            "favorite(" + id + "," + k + ")",
+          )) +
       p.groups
         .map(
           (g, j) =>
@@ -499,11 +876,14 @@ function add(id, k) {
     if (k >= 0) basket();
   }
 }
-function changed() {
+function changed(keepIndex) {
   token = key();
   save();
-  if (admin) draw();
-  else redraw();
+  if (admin) {
+    draw();
+    const lines = $(".basketLines");
+    if (lines && keepIndex == null) lines.scrollTop = lines.scrollHeight;
+  } else redraw();
 }
 const line = (i) =>
   "<p>" +
@@ -517,32 +897,432 @@ const line = (i) =>
   " " +
   esc(i.note) +
   "</p>";
+function posAdd(id) {
+  const p = prod(id);
+  if (!p?.active) return alert("Produto pausado. Reative em Produtos.");
+  if (p.groups.length) return detail(id);
+  const k = cart.findIndex(
+    (i) => i.id === id && i.price === p.price && !i.note && !i.extras.length,
+  );
+  if (k >= 0) return posQty(k, 1);
+  if (
+    p.block &&
+    p.stock != null &&
+    p.stock <= cart.filter((i) => i.id === id).reduce((a, i) => a + i.qty, 0)
+  )
+    return alert("Estoque insuficiente.");
+  cart.push({
+    id,
+    name: p.name,
+    qty: 1,
+    price: p.price,
+    extras: [],
+    options: [],
+    note: "",
+  });
+  changed();
+}
+function posQty(k, by) {
+  const i = cart[k],
+    p = prod(i.id);
+  if (
+    by > 0 &&
+    (i.qty >= 999 ||
+      (p?.block &&
+        p.stock != null &&
+        cart.filter((x) => x.id === i.id).reduce((a, x) => a + x.qty, 0) >=
+          p.stock))
+  )
+    return alert("Confira a quantidade e o estoque.");
+  i.qty += by;
+  if (!i.qty) cart.splice(k, 1);
+  changed(k);
+}
+const isCash = (method) => method?.trim().toLowerCase() === "dinheiro";
+const cashPart = (pay) =>
+  Object.entries(pay || {}).reduce(
+    (sum, [m, x]) => sum + (isCash(m) ? x : 0),
+    0,
+  );
+function changeFields(prefix, choice = "", amount = "") {
+  return (
+    '<div id="' +
+    prefix +
+    'Cash" hidden><div class="posPair"><label>Precisa de troco?' +
+    pick(
+      prefix + "Need",
+      [
+        ["", "Selecione"],
+        ["no", "Não"],
+        ["yes", "Sim"],
+      ],
+      choice,
+    ) +
+    '</label><label id="' +
+    prefix +
+    'Amount" hidden>Troco para (R$)<input inputmode="decimal" id="' +
+    prefix +
+    'Tender" value="' +
+    esc(amount) +
+    '" placeholder="Ex. 50,00"></label></div><small role="status" id="' +
+    prefix +
+    'Result"></small></div>'
+  );
+}
+function changeInfo(prefix, cash) {
+  const select = $("#" + prefix + "Need"),
+    input = $("#" + prefix + "Tender");
+  const active = cash > 0;
+  $("#" + prefix + "Cash").hidden = !active;
+  if (!active) {
+    select.value = "";
+    input.value = "";
+  }
+  const yes = active && select.value === "yes";
+  $("#" + prefix + "Amount").hidden = !yes;
+  const tender = yes ? n(prefix + "Tender") : 0;
+  const valid =
+    !active ||
+    select.value === "no" ||
+    (yes &&
+      /^\d+([,.]\d{1,2})?$/.test(input.value.trim()) &&
+      tender > cash &&
+      tender < 1e9);
+  $("#" + prefix + "Result").textContent = !yes
+    ? ""
+    : valid
+      ? "Troco a devolver " + money(tender - cash)
+      : "Informe um valor maior que " + money(cash) + ".";
+  return { valid, changeFor: tender };
+}
+function changeDue(o) {
+  const cash = o.paid ? cashPart(o.pay) : o.total;
+  return o.changeFor > cash && cash > 0 ? o.changeFor - cash : 0;
+}
+
 function bag() {
   if (!admin) return basket();
+  const delivery =
+    h.delivery &&
+    Object.keys(h.zones).length &&
+    ["admin", "gerente", "caixa"].includes(s.role);
   show(
-    "<h2>Sacola</h2>" +
-      cart
-        .map(
-          (i, k) =>
-            line(i) +
-            btn("Editar", "detail(" + i.id + "," + k + ")") +
-            btn("Remover", "cart.splice(" + k + ",1);changed();bag()"),
-        )
-        .join("") +
-      "<b>Subtotal " +
-      money(sub()) +
-      "</b>" +
+    "<h2>Conferir pedido</h2>" +
       (cart.length
-        ? "<label>Atendimento" +
-          sel("table", ["Balcão", ...h.tables]) +
+        ? "<details " +
+          (largePanel.matches ? "" : "open") +
+          "><summary>Itens (" +
+          cart.reduce((a, i) => a + i.qty, 0) +
+          ")</summary>" +
+          cart
+            .map(
+              (i, k) =>
+                line(i) +
+                btn("Editar", "detail(" + i.id + "," + k + ")") +
+                btn("Remover", "cart.splice(" + k + ",1);changed();bag()"),
+            )
+            .join("") +
+          "</details>" +
+          "<label>Atendimento" +
+          pick(
+            "table",
+            [
+              ["", "Balcão"],
+              ...(delivery ? [["delivery", "Entrega"]] : []),
+              ...h.tables.map((t, j) => ["t" + j, t]),
+            ],
+            tableSel ? "t" + h.tables.indexOf(tableSel) : "",
+          ) +
           "</label>" +
+          '<div id="deliveryFields" hidden><label>Bairro' +
+          pick("area", [
+            ["", "Selecionar bairro"],
+            ...Object.entries(h.zones).map(([k, fee]) => [
+              k,
+              k + " · " + money(fee),
+            ]),
+          ]) +
+          "</label>" +
+          field("streetPos", "Rua, número e complemento") +
+          "</div>" +
           field("customer", "Nome (opcional)") +
           field("phone", "Telefone (opcional)") +
           (s.clients.length ? btn("Selecionar cliente", "choose()") : "") +
+          "<label>Forma de pagamento" +
+          pick("mobileMethod", [
+            ["", "Selecione"],
+            ...h.methods.map((m) => [m, m]),
+          ]) +
+          "</label>" +
+          changeFields("mobile") +
+          '<h3 id="posTotal"></h3>' +
           btn("Lançar pedido", "submitOrder()", "gold")
         : "Sua sacola está vazia."),
   );
-  if (tableSel && $("#table")) $("#table").value = tableSel;
+  if (!cart.length) return;
+  const update = () => {
+    const ship = v("table") === "delivery";
+    $("#deliveryFields").hidden = !ship;
+    $("#customer").parentElement.firstChild.nodeValue = ship
+      ? "Nome"
+      : "Nome (opcional)";
+    $("#phone").parentElement.firstChild.nodeValue = ship
+      ? "Telefone"
+      : "Telefone (opcional)";
+    const prior = v("table").startsWith("t")
+      ? tableOrder(h.tables[+v("table").slice(1)])
+      : null;
+    const total =
+      sub() + (ship ? h.zones[v("area")] || 0 : 0) + (prior?.total || 0);
+    $("#posTotal").textContent = "Total " + money(total);
+    const ch = changeInfo("mobile", isCash(v("mobileMethod")) ? total : 0);
+    d.querySelector('button[onclick="submitOrder()"]').disabled =
+      !v("mobileMethod") || !ch.valid;
+  };
+  d.oninput = update;
+  $("#table").onchange = $("#area").onchange = update;
+  update();
+}
+let posDraft = {},
+  lastSale = 0;
+function posControls(panel) {
+  const cashier = ["admin", "gerente", "caixa"].includes(s.role);
+  const canPay =
+    cashier &&
+    h.methods.length &&
+    s.cash.some((c) => c.who === s.who && !c.closed);
+  const ship = cashier && h.delivery && Object.keys(h.zones).length;
+  const input = (id, title, type) => field(id, title, posDraft[id] || "", type);
+  const fields = block(
+    "posFields",
+    '<div class="posPair"><label>Atendimento' +
+      pick(
+        "table",
+        [
+          ["", "Balcão"],
+          ...(ship ? [["delivery", "Entrega"]] : []),
+          ...h.tables.map((t) => ["mesa:" + t, t]),
+        ],
+        tableSel ? "mesa:" + tableSel : posDraft.table,
+      ) +
+      "</label>" +
+      '<label>Telefone<input type="tel" id="phone" list="posClients" placeholder="Buscar cliente" value="' +
+      esc(posDraft.phone) +
+      '"></label></div>' +
+      '<datalist id="posClients">' +
+      s.clients
+        .filter((c) => c.phone)
+        .map(
+          (c) =>
+            '<option value="' + esc(c.phone) + '">' + esc(c.name) + "</option>",
+        )
+        .join("") +
+      "</datalist>" +
+      '<div class="posPair">' +
+      input("customer", "Nome") +
+      input("posNote", "Observação") +
+      "</div>" +
+      '<div id="deliveryFields" hidden><label>Bairro' +
+      pick(
+        "area",
+        [
+          ["", "Selecione"],
+          ...Object.entries(h.zones).map(([n, v]) => [n, n + " · " + money(v)]),
+        ],
+        posDraft.area,
+      ) +
+      "</label>" +
+      input("streetPos", "Rua, número e complemento") +
+      "</div>" +
+      '<div id="posPayment"><div class="posPair"><label>Forma de pagamento' +
+      pick(
+        "settle",
+        [
+          ["", "Selecione"],
+          ...h.methods.map((m) => ["pay:" + m, m]),
+          ...(canPay ? [["split", "Dividir pagamento"]] : []),
+        ],
+        posDraft.settle,
+      ) +
+      '</label><label id="timing">Recebimento' +
+      pick(
+        "collect",
+        [
+          ["later", "Receber depois"],
+          ["now", "Receber agora"],
+        ],
+        posDraft.collect,
+      ) +
+      "</label></div>" +
+      '<div id="posSplit" hidden>' +
+      h.methods.map((m, j) => input("split" + j, m)).join("") +
+      "</div>" +
+      changeFields("pos", posDraft.posNeed, posDraft.posTender) +
+      '<details id="adjust" ' +
+      (posDraft.adjust ? "open" : "") +
+      '><summary>Desconto ou acréscimo</summary><div class="posPair">' +
+      input("posDiscount", "Desconto (R$)") +
+      input("posExtra", "Acréscimo (R$)") +
+      "</div></details></div>" +
+      (cashier && !canPay
+        ? "<small>Caixa fechado ou sem forma de pagamento. Pedido a receber.</small>"
+        : ""),
+  );
+  const foot = block(
+    "posFooter",
+    '<div id="posTotal"></div><small id="posHint"></small>' +
+      btn("Lançar pedido", "submitPos()", "gold"),
+  );
+  panel.append(fields, foot);
+  const update = () => {
+    const delivery = v("table") === "delivery",
+      table = v("table").startsWith("mesa:");
+    tableSel = table ? v("table").slice(5) : "";
+    $("#deliveryFields").hidden = !delivery;
+    const canCollect = canPay && !table;
+    const splitOption = $('#settle option[value="split"]');
+    if (splitOption) splitOption.disabled = !canCollect;
+    if (!canCollect && v("settle") === "split") $("#settle").value = "";
+    $("#timing").hidden = !canCollect || v("settle") === "split";
+    const paid =
+      canCollect &&
+      (v("collect") === "now" || v("settle") === "split") &&
+      v("settle");
+    const method = v("settle").slice(4);
+    $("#posSplit").hidden = paid !== "split";
+    $("#adjust").hidden = !paid;
+    const fee = delivery ? h.zones[v("area")] || 0 : 0;
+    const total =
+      sub() +
+      fee +
+      (table ? tableOrder(tableSel)?.total || 0 : 0) +
+      (paid ? n("posExtra") - n("posDiscount") : 0);
+    const valid =
+      Number.isSafeInteger(total) &&
+      total >= 0 &&
+      (!paid || (n("posExtra") >= 0 && n("posDiscount") >= 0));
+    const split = Object.fromEntries(
+      h.methods.map((m, j) => [m, n("split" + j)]),
+    );
+    const change = changeInfo(
+      "pos",
+      paid === "split" ? cashPart(split) : isCash(method) ? total : 0,
+    );
+    const rest = total - Object.values(split).reduce((a, b) => a + b, 0);
+    const invalidSplit =
+      paid === "split" &&
+      (rest !== 0 || Object.values(split).some((x) => !(x >= 0)));
+    $("#posTotal").textContent = "Total " + (valid ? money(total) : "—");
+    $("#posHint").textContent = !valid
+      ? "Confira os valores."
+      : invalidSplit
+        ? rest > 0
+          ? "Falta " + money(rest)
+          : "Confira a divisão do pagamento."
+        : table
+          ? "Adicionar à conta de " + tableSel
+          : delivery && !v("area")
+            ? "Escolha o bairro para calcular a taxa."
+            : (fee ? "Entrega " + money(fee) + " incluída. " : "") +
+              (paid
+                ? delivery
+                  ? "Enviar à cozinha após receber."
+                  : "Venda imediata, sem passar pela cozinha."
+                : "Enviar à cozinha com pagamento pendente.");
+    const button = foot.querySelector("button");
+    button.textContent = paid
+      ? delivery
+        ? "Receber e lançar entrega"
+        : "Confirmar recebimento"
+      : "Lançar pedido";
+    if (!v("settle"))
+      $("#posHint").textContent = h.methods.length
+        ? "Selecione a forma de pagamento."
+        : "Cadastre uma forma de pagamento em Configurações.";
+    else if (!change.valid && !v("posNeed"))
+      $("#posHint").textContent = "Informe se precisa de troco.";
+    button.disabled =
+      !cart.length || !valid || !!invalidSplit || !change.valid || !v("settle");
+    for (const el of fields.querySelectorAll("input,select"))
+      posDraft[el.id] = el.value;
+    posDraft.adjust = $("#adjust").open;
+    return {
+      delivery,
+      table,
+      paid,
+      total,
+      split,
+      method,
+      changeFor: change.changeFor,
+      valid: !button.disabled,
+    };
+  };
+  fields.oninput = (e) => {
+    if (e.target.id === "table") {
+      $("#collect").value = "later";
+      const existing = v("table").startsWith("mesa:")
+        ? tableOrder(v("table").slice(5))
+        : null;
+      $("#settle").value = existing?.method ? "pay:" + existing.method : "";
+      $("#posNeed").value = "";
+      $("#posTender").value = "";
+    }
+    if (e.target.id === "phone") {
+      const digits = v("phone").replace(/\D/g, "");
+      const c =
+        digits.length >= 10 &&
+        s.clients.find((x) => x.phone?.replace(/\D/g, "") === digits);
+      if (c) $("#customer").value = c.name;
+    }
+    update();
+  };
+  fields.onchange = update;
+  $("#adjust").ontoggle = () => {
+    if (fields.isConnected) posDraft.adjust = $("#adjust").open;
+  };
+  panel.readSale = update;
+  update();
+}
+function submitPos() {
+  if (busy || !cart.length) return;
+  if ($(".posEditor")) return notice("Salve o item ou volte aos produtos.");
+  const { delivery, paid, total, split, valid, method, changeFor } =
+    $(".basketPanel").readSale();
+  if (!valid) return;
+  const zone = v("area");
+  if (
+    delivery &&
+    (!zone ||
+      !v("streetPos") ||
+      !v("customer") ||
+      v("phone").replace(/\D/g, "").length < 10)
+  )
+    return alert("Confira bairro, endereço, nome e telefone.");
+  const desk = $(".office .desk");
+  desk.inert = true;
+  act("order", {
+    key: token,
+    items: cart,
+    name: v("customer"),
+    phone: v("phone"),
+    note: v("posNote"),
+    changeFor,
+    ...(paid ? {} : { posMethod: method }),
+    table: tableSel,
+    ...(delivery
+      ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
+      : {}),
+    ...(paid
+      ? {
+          posPay: paid === "split" ? split : { [paid.slice(4)]: total },
+          expected: total,
+          discount: n("posDiscount"),
+          extra: n("posExtra"),
+        }
+      : {}),
+  }).finally(() => {
+    desk.inert = false;
+  });
 }
 function choose() {
   let t = (prompt("Telefone ou nome do cliente") || "").trim(),
@@ -562,12 +1342,28 @@ function choose() {
   }
 }
 function submitOrder() {
+  if (!v("mobileMethod")) return alert("Selecione a forma de pagamento.");
+  const ship = v("table") === "delivery",
+    zone = v("area");
+  if (
+    ship &&
+    (!zone ||
+      !v("streetPos") ||
+      !v("customer") ||
+      v("phone").replace(/\D/g, "").length < 10)
+  )
+    return alert("Confira bairro, endereço, nome e telefone.");
   act("order", {
     key: token,
     items: cart,
     name: v("customer"),
     phone: v("phone"),
-    table: $("#table").selectedIndex ? v("table") : "",
+    posMethod: v("mobileMethod"),
+    changeFor: v("mobileNeed") === "yes" ? n("mobileTender") : 0,
+    table: v("table").startsWith("t") ? h.tables[+v("table").slice(1)] : "",
+    ...(ship
+      ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
+      : {}),
   });
 }
 const day = (t) =>
@@ -626,18 +1422,21 @@ function panel() {
       past || ["Relatórios", "Auditoria"].includes(page) ? loadHistory() : s;
   if (!src) html += "<p>Carregando histórico…</p>";
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
-  if (page === "Pedidos")
+  if (page === "Pedidos") {
+    const orders = merged(past ? src : s)
+      .reverse()
+      .filter(
+        (o) =>
+          (live(o) || period(o.at)) &&
+          (!filter || o.status === filter) &&
+          norm(o.type).includes(norm(channel)),
+      );
     html +=
-      merged(past ? src : s)
-        .reverse()
-        .filter(
-          (o) =>
-            (live(o) || period(o.at)) &&
-            norm(o.status).includes(norm(filter)) &&
-            norm(o.type).includes(norm(channel)),
-        )
-        .map(card)
-        .join("") || "<p>Nenhum pedido neste filtro.</p>";
+      innerWidth >= 768
+        ? orderBoard(orders)
+        : orders.map((o) => card(o)).join("") ||
+          "<p>Nenhum pedido neste filtro.</p>";
+  }
   if (page === "Mesas")
     html += h.tables.length
       ? "<p>Toque na mesa para lançar, servir, pedir a conta ou receber.</p>" +
@@ -742,7 +1541,130 @@ function loadHistory() {
     });
   return null;
 }
-function card(o) {
+// A etapa visual agrupa situações, sem alterar os estados do caixa e da cozinha.
+const lanes = [
+  ["Em análise", "bell", ["Novo"], "Aguardando novos pedidos"],
+  [
+    "Em produção",
+    "clock",
+    ["Aceito", "Em preparo"],
+    "Nenhum pedido em produção",
+  ],
+  [
+    "Pronto para entrega",
+    "check",
+    ["Pronto", "Saiu para entrega"],
+    "Nenhum pedido pronto",
+  ],
+];
+function orderBoard(orders) {
+  const closed = orders.filter((o) => !live(o));
+  const stages = lanes
+    .map(([title, icon, statuses, empty], index) => {
+      if (filter && !statuses.includes(filter)) return "";
+      const queue = orders.filter((o) => statuses.includes(o.status)).reverse();
+      return (
+        '<div class="lane lane-' +
+        index +
+        '"><h3>' +
+        lineIcon(icon) +
+        title +
+        "<span>" +
+        queue.length +
+        "</span></h3>" +
+        (queue.map((o) => card(o, "board")).join("") ||
+          '<p class="laneEmpty">' + empty + "</p>") +
+        "</div>"
+      );
+    })
+    .join("");
+  const archive =
+    '<div class="tickets">' + closed.map((o) => card(o)).join("") + "</div>";
+  if (!stages)
+    return closed.length ? archive : "<p>Nenhum pedido neste filtro.</p>";
+  return (
+    '<div class="orderBoard">' +
+    stages +
+    "</div>" +
+    (closed.length
+      ? '<details id="closedOrders"><summary>Encerrados no período (' +
+        closed.length +
+        ")</summary>" +
+        archive +
+        "</details>"
+      : "")
+  );
+}
+function boardActions(o) {
+  const cook = s.role === "cozinha";
+  const next =
+    o.status === "Novo"
+      ? "Aceito"
+      : ["Aceito", "Em preparo"].includes(o.status)
+        ? "Pronto"
+        : o.status === "Pronto" && o.type === "Entrega"
+          ? "Saiu para entrega"
+          : o.paid
+            ? "Finalizado"
+            : "";
+  const move = (status, title, cls = "") =>
+    btn(title, "act('status',{id:" + o.id + ",status:'" + status + "'})", cls);
+  const receive = "pay(" + o.id + ")";
+  const primary = next
+    ? move(
+        next,
+        {
+          Aceito: "Aceitar pedido",
+          Pronto: "Pedido pronto",
+          "Saiu para entrega": "Saiu para entrega",
+          Finalizado: "Finalizar pedido",
+        }[next],
+        "advance",
+      )
+    : cook
+      ? "<small>Aguardando recebimento no caixa</small>"
+      : btn("Receber e finalizar", receive, "advance");
+  const more =
+    [
+      "Aceito",
+      "Em preparo",
+      "Pronto",
+      ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
+      ...(o.paid ? ["Finalizado"] : []),
+    ]
+      .filter((t) => t !== next && t !== o.status)
+      .map((t) => move(t, t))
+      .join("") +
+    (cook
+      ? ""
+      : btn("Histórico", "orderLog(" + o.id + ")") +
+        (o.paid
+          ? btn("Comprovante", "receipt(" + o.id + ",2)")
+          : (next
+              ? btn(
+                  o.table || o.status === "Pronto"
+                    ? "Receber e finalizar"
+                    : "Receber",
+                  receive,
+                )
+              : "") +
+            (o.table
+              ? btn("Transferir", "transfer(" + o.id + ")") +
+                btn("Pré-conta", "receipt(" + o.id + ",1)")
+              : "") +
+            btn("Cancelar", "cancelOrder(" + o.id + ")", "cancelTicket")));
+  return (
+    '<div class="ticketActions">' +
+    primary +
+    btn("Comanda", "receipt(" + o.id + ",0)") +
+    '<details id="actions-' +
+    o.id +
+    '"><summary>Mais ações</summary>' +
+    more +
+    "</details></div>"
+  );
+}
+function card(o, mode) {
   let id = o.id;
   return (
     '<article class="st-' +
@@ -774,7 +1696,12 @@ function card(o) {
       : "<b>" +
         money(o.total) +
         (o.method ? " · " + esc(o.method) : "") +
-        (o.changeFor ? " · Troco para " + money(o.changeFor) : "") +
+        (changeDue(o)
+          ? " · Troco para " +
+            money(o.changeFor) +
+            " · Devolver " +
+            money(changeDue(o))
+          : "") +
         (o.paid
           ? " · Pago" +
             (o.pay
@@ -791,6 +1718,13 @@ function card(o) {
     (s.role === "cozinha" && o.paid && live(o)
       ? "<b>Pago · finalize ao entregar</b>"
       : "") +
+    (mode === "board" ? boardActions(o) : orderActions(o)) +
+    "</article>"
+  );
+}
+function orderActions(o) {
+  const id = o.id;
+  return (
     btn("Comanda", "receipt(" + id + ",0)") +
     (s.role === "cozinha" ? "" : btn("Histórico", "orderLog(" + id + ")")) +
     (live(o)
@@ -817,51 +1751,131 @@ function card(o) {
               btn("Receber e finalizar", "pay(" + id + ")", "gold"))
       : o.paid
         ? btn("Comprovante", "receipt(" + id + ",2)")
-        : "") +
-    "</article>"
+        : "")
   );
 }
 function receipt(id, k) {
-  let o = order(id);
+  const o = order(id);
+  if (!o) return notice("Pedido indisponível");
+  const preparation = s.role === "cozinha" || k === 3;
   show(
-    "<h2>" +
-      ["Preparo", "Pré-conta · em aberto", "Comprovante não fiscal"][k] +
-      " #" +
-      id +
-      "</h2>" +
-      "<p>" +
-      esc(
-        [
-          h.name,
-          o.table || o.type,
-          o.name !== o.table && o.name !== o.type && o.name,
-          o.phone,
-          o.address,
-          o.when && "Agendado para " + when(o.when),
-          when(o.at),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      ) +
-      "</p>" +
-      (o.note ? "<p><b>Obs.: " + esc(o.note) + "</b></p>" : "") +
-      (k ? o.items.map(line).join("") : items(o, true)) +
-      (k
-        ? "Entrega " +
-          money(o.fee) +
-          " • Desconto " +
-          money(o.discount) +
-          " • Acréscimo " +
-          money(o.extra) +
-          "<b>Total " +
-          money(o.total) +
-          "</b>" +
-          Object.entries(o.pay || {})
-            .filter(([, x]) => x)
-            .map(([m, x]) => esc(m) + " " + money(x))
-            .join("<br>")
+    slipHTML(o, k, s) +
+      printBtn +
+      (o.table && k === 0 && !preparation
+        ? btn("Só preparo", "receipt(" + id + ",3)")
+        : ""),
+  );
+}
+function slipHTML(o, k, state) {
+  const id = o.id,
+    h = state.shop;
+  const company = state.company || state.receiptCompany || {};
+  const preparation = state.role === "cozinha" || k === 3;
+  const amount = (x) =>
+    (x / 100).toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  const row = (a, b) =>
+    '<div class="slipRow"><span>' +
+    esc(a) +
+    "</span><span>" +
+    esc(b) +
+    "</span></div>";
+  const stamp = new Date(o.paid || o.at).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "medium",
+  });
+  const label = preparation
+    ? "PREPARO"
+    : ["Cancelado", "Transferido"].includes(o.status)
+      ? o.status.toUpperCase()
+      : k === 1
+        ? "PRÉ-CONTA"
+        : "VENDA";
+  const contact = [
+    company.tradeName || h.name,
+    company.cnpj && "CNPJ: " + company.cnpj,
+    h.address,
+    h.phone,
+  ]
+    .filter(Boolean)
+    .map(esc)
+    .join("<br>");
+  const lines = preparation
+    ? items(o, true)
+    : o.items
+        .map(
+          (i) =>
+            '<div class="slipItem"><strong>' +
+            esc(i.name) +
+            "</strong>" +
+            [i.extras.join(", "), i.note]
+              .filter(Boolean)
+              .map((x) => "<div>" + esc(x) + "</div>")
+              .join("") +
+            row(
+              "",
+              i.qty +
+                " UN × " +
+                amount(i.price) +
+                "   " +
+                amount(i.qty * i.price),
+            ) +
+            "</div>",
+        )
+        .join("");
+  const payments = Object.entries(o.pay || {}).filter(([, v]) => v);
+  const total = preparation
+    ? ""
+    : '<div class="slipTotals">' +
+      (o.fee ? row("Entrega", amount(o.fee)) : "") +
+      (o.discount ? row("Desconto", "−" + amount(o.discount)) : "") +
+      (o.extra ? row("Acréscimo", amount(o.extra)) : "") +
+      "<strong>" +
+      row("TOTAL R$", amount(o.total)) +
+      "</strong>" +
+      (o.paid
+        ? row("Forma de pagamento", "Valor pago") +
+          payments.map(([m, v]) => row(m, amount(v))).join("")
+        : row(
+            live(o) ? "A RECEBER" : "Situação",
+            live(o) ? o.method || "Em aberto" : o.status,
+          )) +
+      (changeDue(o)
+        ? row("Troco para", amount(o.changeFor)) +
+          row("Troco a devolver", amount(changeDue(o)))
         : "") +
-      printBtn,
+      "</div>";
+  return (
+    '<div class="thermal">' +
+    brand() +
+    contact +
+    "<br><strong>NÃO É DOCUMENTO FISCAL</strong>" +
+    '<div class="slipTitle">' +
+    label +
+    " " +
+    String(id).padStart(5, "0") +
+    "</div>" +
+    [
+      o.table || o.type,
+      o.name !== o.type && o.name !== o.table && o.name,
+      o.phone,
+      o.address,
+      o.when && "Agendado para " + when(o.when),
+      o.note && "Obs.: " + o.note,
+    ]
+      .filter(Boolean)
+      .map(esc)
+      .join("<br>") +
+    '<div class="slipBody">' +
+    (preparation ? "" : row("Descrição", "Qtd UN × Unit.   Total")) +
+    lines +
+    total +
+    '</div><div class="slipEnd">NÃO É DOCUMENTO FISCAL<br>Data/Hora: ' +
+    esc(stamp) +
+    "<br>Obrigado, volte sempre!</div></div>"
   );
 }
 function transfer(id) {
@@ -920,17 +1934,24 @@ function pay(id) {
       field("discount", "Desconto (R$)", "0") +
       field("extra", "Acréscimo (R$)", "0") +
       "</details>" +
+      changeFields(
+        "bill",
+        o.changeFor ? "yes" : isCash(o.method) ? "no" : "",
+        o.changeFor ? reais(o.changeFor) : "",
+      ) +
       '<p id="paysum" role="status"></p>' +
       btn(
         "Confirmar recebimento",
         "act('pay',{id:" +
           id +
-          ",discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
+          ",changeFor:v('billNeed')==='yes'?n('billTender'):0,discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
         "gold",
       ),
   );
   d.oninput = paySum;
-  paySum();
+  const j = h.methods.indexOf(o.method);
+  if (j >= 0) fillPay(j);
+  else paySum();
 }
 const due = () => payBase + (n("extra") || 0) - (n("discount") || 0);
 function fillPay(j) {
@@ -943,6 +1964,8 @@ function paySum() {
   if (!$("#paysum")) return;
   let got = Object.values(values(h.methods)).reduce((a, x) => a + (x || 0), 0),
     rest = due() - got;
+  const change = changeInfo("bill", cashPart(values(h.methods)));
+  d.querySelector("button.gold").disabled = !change.valid || rest !== 0;
   $("#paysum").innerHTML =
     "<b>Total " +
     money(due()) +
@@ -1019,75 +2042,229 @@ function commitEdit(op) {
     alert("JSON inválido");
   }
 }
-let editing;
-function editProduct(id) {
-  let p = (editing = prod(id) || {
-    active: true,
-    web: true,
-    pos: true,
-    groups: [],
-    low: 0,
-    block: true,
-    rank: 99,
-  });
+let editing,
+  showArchived = false;
+function editProduct(id, copy = false) {
+  const source = prod(id);
+  const p = (editing = copy
+    ? {
+        ...source,
+        id: undefined,
+        name: source.name + " (cópia)",
+        stock: null,
+        featured: false,
+      }
+    : source || {
+        active: true,
+        web: true,
+        pos: true,
+        groups: [],
+        low: 0,
+        block: true,
+        rank: 99,
+        cat: cat || "",
+      });
+  const check = (k, label) =>
+    '<label><input id="' +
+    k +
+    '" type="checkbox" ' +
+    (p[k] ? "checked" : "") +
+    ">" +
+    label +
+    "</label>";
   show(
-    field("pn", "Nome", p.name) +
-      field("pc", "Categoria", p.cat) +
-      field("pd", "Descrição", p.desc) +
-      field("pp", "Preço em reais", (p.price || 0) / 100) +
-      field("ph", "Foto (URL ou caminho)", p.photo) +
-      '<label>Enviar foto<input type=file accept="image/*" onchange="photo(this)"></label>' +
-      field("rank", "Ordem", p.rank) +
-      field("low", "Alerta de estoque", p.low) +
-      Object.entries({
-        featured: "Destacar na vitrine",
-        active: "Disponível",
-        web: "Cardápio",
-        pos: "PDV",
-        block: "Bloquear estoque negativo",
-      })
-        .map(
-          ([k, t]) =>
-            '<label><input type=checkbox id="' +
-            k +
-            '" ' +
-            (p[k] ? "checked" : "") +
-            ">" +
-            t +
-            "</label>",
-        )
+    "<h2>" +
+      (p.id ? "Editar produto" : copy ? "Duplicar produto" : "Novo produto") +
+      "</h2>" +
+      '<div class="productForm">' +
+      field("pn", "Nome do produto", p.name) +
+      '<div class="pair"><label>Categoria<input id="pc" list="categories" placeholder="Escolha ou digite uma nova" value="' +
+      esc(p.cat) +
+      '"><datalist id="categories">' +
+      [...new Set(s.products.map((x) => x.cat))]
+        .map((x) => '<option value="' + esc(x) + '"></option>')
         .join("") +
-      "<p>Complementos: um grupo por linha, no formato <b>Nome (mín-máx): Opção, Opção +3,00</b>. Acrescente (indisponível) para pausar uma opção.</p>" +
-      '<textarea id="groups" rows="4" placeholder="Cobertura (1-1): Brigadeiro, Ninho +3,00">' +
-      esc(groupsText(p.groups)) +
-      "</textarea>" +
+      "</datalist></label>" +
+      field("pp", "Preço (R$)", p.price == null ? "" : reais(p.price)) +
+      "</div>" +
+      field("pd", "Descrição", p.desc) +
+      '<div class="visibility">' +
+      check("active", "Disponível") +
+      check("pos", "PDV") +
+      check("web", "Cardápio") +
+      "</div>" +
+      '<details><summary>Foto e destaque</summary><img id="previewPhoto" alt="Foto do produto" hidden><label>Escolher foto<input type="file" accept="image/*" onchange="photo(this)"></label>' +
+      field("ph", "Link da foto", p.photo) +
+      btn(
+        "Remover foto",
+        "document.querySelector('#ph').value='';previewPhoto()",
+      ) +
+      check("featured", "Destacar na vitrine") +
+      field("rank", "Ordem na lista", p.rank, "number") +
+      "</details>" +
+      "<details><summary>Estoque" +
+      (p.stock != null ? " · " + p.stock : "") +
+      "</summary>" +
+      field(
+        "balance",
+        "Quantidade atual (vazio para estoque livre)",
+        p.stock ?? "",
+        "number",
+      ) +
+      field("low", "Avisar quando restarem", p.low, "number") +
+      check("block", "Bloquear venda sem saldo") +
+      (p.id ? field("why", "Motivo do ajuste de quantidade") : "") +
+      "</details>" +
+      "<details><summary>Complementos (" +
+      p.groups.length +
+      ')</summary><div id="optionsEditor"></div>' +
+      btn("+ Grupo de complementos", "addGroup()") +
+      "</details>" +
+      (p.id
+        ? '<div class="moreProduct">' +
+          btn("Duplicar", "editProduct(" + id + ",true)") +
+          (s.role === "admin"
+            ? btn("Arquivar", "archiveProduct(" + id + ")")
+            : "") +
+          "</div>"
+        : "") +
+      "</div>" +
+      '<div class="saveLine">' +
       btn("Salvar produto", "saveProduct()", "gold") +
-      (id
-        ? field("balance", "Saldo (vazio desliga controle)", p.stock ?? "") +
-          field("why", "Motivo do ajuste") +
-          btn(
-            "Atualizar somente estoque",
-            "act('stock',{id:" +
-              id +
-              ",value:v('balance')===''?null:+v('balance'),reason:v('why')})",
-          )
-        : ""),
+      "</div>",
   );
+  $("#pp").inputMode = "decimal";
+  $("#ph").onchange = previewPhoto;
+  previewPhoto();
+  p.groups.forEach((g) => addGroup(g));
+}
+function previewPhoto() {
+  const img = $("#previewPhoto");
+  if (!img) return;
+  img.hidden = !v("ph");
+  if (img.hidden) img.removeAttribute("src");
+  else img.src = v("ph");
+}
+function addGroup(
+  g = { name: "", min: 0, max: 1, options: [{ name: "", price: 0 }] },
+) {
+  const el = block(
+    "optionGroup",
+    '<label>Grupo<input class="gn" placeholder="Ex.: Cobertura" value="' +
+      esc(g.name) +
+      '"></label><div class="pair"><label>Mínimo<input type="number" min="0" class="gmin" value="' +
+      Number(g.min) +
+      '"></label><label>Máximo<input type="number" min="1" class="gmax" value="' +
+      Number(g.max) +
+      '"></label></div><div class="optionList"></div>' +
+      btn("+ Opção", "addOption(this.parentElement)") +
+      btn("Remover grupo", "this.parentElement.remove()"),
+  );
+  $("#optionsEditor").append(el);
+  g.options.forEach((o) => addOption(el, o));
+}
+function addOption(el, o = { name: "", price: 0 }) {
+  el.querySelector(".optionList").append(
+    block(
+      "optionRow",
+      '<label>Opção<input class="oname" value="' +
+        esc(o.name) +
+        '"></label><label>Extra (R$)<input class="oprice" inputmode="decimal" value="' +
+        reais(o.price) +
+        '"></label><label><input class="onoff" type="checkbox" ' +
+        (o.active !== false ? "checked" : "") +
+        ">Ativa</label>" +
+        btn("Excluir", "this.parentElement.remove()"),
+    ),
+  );
+}
+function centsField(value) {
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(value.trim()))
+    throw Error("Confira o preço em reais. Exemplo: 12,50");
+  return Math.round(Number(value.replace(",", ".")) * 100);
+}
+function readGroups() {
+  return Array.from(d.querySelectorAll(".optionGroup"), (el) => {
+    const name = el.querySelector(".gn").value.trim(),
+      min = +el.querySelector(".gmin").value,
+      max = +el.querySelector(".gmax").value;
+    const options = Array.from(el.querySelectorAll(".optionRow"), (row) => ({
+      name: row.querySelector(".oname").value.trim(),
+      price: centsField(row.querySelector(".oprice").value),
+      active: row.querySelector(".onoff").checked,
+    }));
+    if (
+      !name ||
+      !options.length ||
+      options.some((o) => !o.name) ||
+      !Number.isInteger(min) ||
+      !Number.isInteger(max) ||
+      min < 0 ||
+      min > max ||
+      max < 1 ||
+      min > options.filter((o) => o.active).length
+    )
+      throw Error(
+        "Confira os nomes, opções ativas e limites dos complementos.",
+      );
+    return { name, min, max, options };
+  });
+}
+function archiveProduct(id) {
+  const p = prod(id);
+  if (!p || s.role !== "admin") return;
+  if (
+    !confirm(
+      (p.archived
+        ? "Restaurar com a disponibilidade anterior"
+        : "Arquivar sem apagar o histórico") +
+        " — " +
+        p.name +
+        "?",
+    )
+  )
+    return;
+  act("product", {
+    before: p,
+    product: p.archived
+      ? {
+          ...p,
+          ...(p.priorVisibility || { active: true, pos: true, web: true }),
+          priorVisibility: undefined,
+          archived: false,
+        }
+      : {
+          ...p,
+          archived: true,
+          priorVisibility: { active: p.active, pos: p.pos, web: p.web },
+        },
+  });
 }
 function saveProduct() {
   try {
+    if (!v("pn") || !v("pc")) throw Error("Preencha o nome e a categoria.");
+    const balance = v("balance") === "" ? null : +v("balance");
+    if (balance !== null && (!Number.isSafeInteger(balance) || balance < 0))
+      throw Error("Confira a quantidade em estoque.");
+    let adjust = {};
+    if (balance !== (editing.stock ?? null)) {
+      if (editing.id && !v("why"))
+        throw Error("Informe o motivo do ajuste de estoque.");
+      adjust = { balance, reason: editing.id ? v("why") : "Cadastro inicial" };
+    }
     act("product", {
+      ...adjust,
       before: editing.id ? editing : undefined,
       product: {
         ...editing,
         name: v("pn"),
         cat: v("pc"),
         desc: v("pd"),
-        price: n("pp"),
+        price: centsField(v("pp")),
         photo: v("ph"),
         rank: +v("rank"),
         low: +v("low"),
-        groups: parseGroups(v("groups")),
+        groups: readGroups(),
         ...Object.fromEntries(
           ["featured", "active", "web", "pos", "block"].map((k) => [
             k,
@@ -1097,7 +2274,7 @@ function saveProduct() {
       },
     });
   } catch (e) {
-    alert(e.message || "Confira os complementos");
+    alert(e.message);
   }
 }
 function report(src = hist || s) {
@@ -1214,6 +2391,10 @@ function staffEdit(name) {
   $("#staffPw").focus();
 }
 async function photo(input) {
+  if (!input.files.length) return;
+  const saveBtn = d.querySelector(".saveLine button");
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Enviando foto…";
   try {
     let img = await createImageBitmap(input.files[0]),
       c = document.createElement("canvas"),
@@ -1224,10 +2405,14 @@ async function photo(input) {
     let r = await api("upload", {
       image: c.toDataURL("image/webp", 0.84).split(",")[1],
     });
+    if (!input.isConnected) return;
     $("#ph").value = r.url;
-    alert("Foto enviada. Salve o produto.");
+    previewPhoto();
   } catch (e) {
     alert(e.message);
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Salvar produto";
   }
 }
 
@@ -1293,6 +2478,7 @@ function tableTile(t, j) {
   );
 }
 function openTable(t) {
+  posDraft = { ...posDraft, table: "mesa:" + t, settle: "" };
   tableSel = t;
   d.open && d.close();
   go("PDV");
@@ -1387,56 +2573,6 @@ function toggleProduct(id) {
   act("avail", { id, active: !p.active });
 }
 const reais = (c) => (c / 100).toFixed(2).replace(".", ",");
-function groupsText(gs = []) {
-  return gs
-    .map(
-      (g) =>
-        g.name +
-        " (" +
-        g.min +
-        "-" +
-        g.max +
-        "): " +
-        g.options
-          .map(
-            (o) =>
-              o.name +
-              (o.price ? " +" + reais(o.price) : "") +
-              (o.active === false ? " (indisponível)" : ""),
-          )
-          .join(", "),
-    )
-    .join("\n");
-}
-function parseGroups(text) {
-  return text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      let m = l.match(/^(.+?)\s*\((\d+)\s*-\s*(\d+)\)\s*:\s*(.+)$/);
-      if (!m) throw Error("Confira os complementos: " + l);
-      return {
-        name: m[1].trim(),
-        min: +m[2],
-        max: +m[3],
-        // Vírgula seguida de número é decimal do preço (+3,00), não separador.
-        options: m[4].split(/,(?!\d)/).map((x) => {
-          let off = /\(indispon[ií]vel\)/i.test(x),
-            y = x.replace(/\(indispon[ií]vel\)/i, "").trim(),
-            pm = y.match(/^(.*?)\s*\+\s*(\d+(?:[.,]\d{1,2})?)$/);
-          return {
-            name: (pm ? pm[1] : y).trim(),
-            price: pm
-              ? Math.round(parseFloat(pm[2].replace(",", ".")) * 100)
-              : 0,
-            ...(off ? { active: false } : {}),
-          };
-        }),
-      };
-    });
-}
-
 // ---------- Configurações ----------
 const weekdays = [
   "Domingo",
@@ -1507,8 +2643,34 @@ function settings() {
     btn("Configuração avançada (JSON)", 'editor("shop",h)')
   );
 }
+function addZone(name = "", fee = "") {
+  const row = block(
+    "zoneRow",
+    '<input aria-label="Bairro" placeholder="Bairro" value="' +
+      esc(name) +
+      '"><input aria-label="Taxa em reais" placeholder="R$" inputmode="decimal" value="' +
+      esc(fee) +
+      '">' +
+      btn("Excluir", "dirty=true;this.parentElement.remove()"),
+  );
+  $(".zoneRows").append(row);
+  if (!name) row.firstElementChild.focus();
+}
 function saveSettings() {
   try {
+    if ($(".zoneRows")) {
+      const names = new Set();
+      $("#zones").value = [...document.querySelectorAll(".zoneRow")]
+        .map((row) => {
+          const [a, b] = row.querySelectorAll("input"),
+            name = a.value.trim();
+          if (!name || name.includes("=") || names.has(norm(name)))
+            throw Error("Confira os bairros vazios ou repetidos.");
+          names.add(norm(name));
+          return name + " = " + reais(centsField(b.value));
+        })
+        .join("\n");
+    }
     let list = (k) =>
         v(k)
           .split(",")
@@ -1556,7 +2718,21 @@ function saveSettings() {
       "message",
     ])
       shop[k] = v(k);
-    act("shop", { shop, before: h });
+    if (shop.delivery && !Object.keys(zones).length)
+      throw Error("Inclua ao menos um bairro para habilitar entregas.");
+    if ($("#storeName")) shop.name = v("storeName");
+    const extraData = $("#legalName")
+      ? {
+          company: Object.fromEntries(
+            ["legalName", "tradeName", "cnpj", "contact", "cep"].map((k) => [
+              k,
+              v(k),
+            ]),
+          ),
+          previousCompany: s.company,
+        }
+      : {};
+    act("shop", { shop, before: h, ...extraData });
   } catch (e) {
     alert(e.message);
   }
@@ -1574,6 +2750,7 @@ if (admin) {
   document.addEventListener("pointerdown", unlockAudio, true);
   main.addEventListener("input", (e) => {
     // Busca e filtros não contam: só formulários de cadastro e caixa.
+    if (e.target.closest(".posFields,.posEditor")) return;
     if (!e.target.matches("#search,#filter,#channel,#start,#end")) dirty = true;
   });
 }
@@ -1689,7 +2866,8 @@ function audit(log) {
 function cashView(j) {
   let c = s.cash[j];
   show(
-    "<h2>Caixa de " +
+    brand() +
+      "<h2>Caixa de " +
       esc(c.who) +
       "</h2><p>Aberto " +
       when(c.at) +
@@ -1781,4 +2959,310 @@ function reportView(r) {
       )
       .join("") || "<p>Nenhum caixa no período.</p>")
   );
+}
+
+// Composição do painel. Os controles originais mantêm os mesmos eventos.
+const officePaths = {
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+  Pedidos:
+    "M6 4h12a2 2 0 0 1 2 2v15l-4-2-4 2-4-2-4 2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h6",
+  PDV: "M3 3h2l3 13h11l3-10H6M10 20h.01M18 20h.01M14 8v5M11.5 10.5h5",
+  Mesas: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
+  Caixa: "M3 7h18v14H3zM3 7V5l14-3v5M21 12h-7v5h7M17 14.5h.1",
+  Clientes:
+    "M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 5q5 3 0 6M20 14l2 3",
+  Produtos: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7 5l9 5",
+  Configurações:
+    "M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4h4v4H9zM15 10h4v4h-4zM6 16h4v4H6z",
+  Relatórios: "M3 3v18h18M8 16v-5m5 5V5m5 11V8",
+  Auditoria: "M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2",
+  Sair: "M10 3H4v18h6M9 12h12m-5-5 5 5-5 5",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
+  check: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6",
+  bell: "M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 21h4",
+  open: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
+};
+const lineIcon = (name) =>
+  '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+  officePaths[name] +
+  '"/></svg>';
+function block(cls, html = "") {
+  const el = document.createElement("div");
+  el.className = cls;
+  el.innerHTML = html;
+  return el;
+}
+function arrangeLogin() {
+  main.className = "signin";
+  const login = block("loginBox");
+  login.append(...main.childNodes);
+  const first = login.querySelector("button");
+  login.append(first);
+  login.querySelector("h1").outerHTML =
+    '<span class="kicker">DOCE LU BISTRÔ</span><h1>Acesso da equipe</h1><p>Entre para gerenciar a loja.</p>';
+  main.append(block("loginPhoto", brand()), login);
+  $("#user").autocomplete = "username";
+  $("#pass").autocomplete = "current-password";
+  login.onkeydown = (e) => {
+    if (e.key === "Enter" && e.target.matches("input")) {
+      e.preventDefault();
+      signIn();
+    }
+  };
+}
+function arrangeOffice(tabs) {
+  main.className = "office";
+  main.dataset.page = page;
+  const title = main.firstElementChild;
+  const links = [...main.children].slice(1, 1 + tabs.length);
+  const exit = links.at(-1).nextElementSibling;
+  const sound =
+    exit.nextElementSibling?.matches("button.gold") &&
+    exit.nextElementSibling.textContent.includes("alertas")
+      ? exit.nextElementSibling
+      : null;
+  title.remove();
+  const side = block("rail", '<div class="identity">' + brand() + "</div>");
+  const area = block("destinations");
+  for (const group of [
+    ["Atendimento", "Pedidos", "PDV", "Mesas", "Caixa"],
+    [
+      "Gestão",
+      "Clientes",
+      "Produtos",
+      "Relatórios",
+      "Auditoria",
+      "Configurações",
+    ],
+  ]) {
+    const allowed = group.slice(1).filter((t) => tabs.includes(t));
+    if (!allowed.length) continue;
+    area.insertAdjacentHTML(
+      "beforeend",
+      '<small class="kicker">' + group[0] + "</small>",
+    );
+    for (const t of allowed) {
+      const link = links[tabs.indexOf(t)];
+      link.insertAdjacentHTML("afterbegin", lineIcon(t));
+      if (t === page) link.setAttribute("aria-current", "page");
+      area.append(link);
+    }
+  }
+  exit.insertAdjacentHTML("afterbegin", lineIcon("Sair"));
+  side.append(
+    area,
+    block(
+      "staffCard",
+      "<span>" +
+        esc(s.who.slice(0, 1).toUpperCase()) +
+        "</span><div>" +
+        esc(s.who) +
+        "<small>" +
+        esc(roles[s.role]) +
+        "</small></div>",
+    ),
+    exit,
+  );
+  const head = block(
+    "workspaceTop",
+    brand() +
+      "<h1>" +
+      esc(page) +
+      '</h1><span class="shopState ' +
+      (h.open ? "open" : "") +
+      '">' +
+      (h.open ? "Loja aberta" : "Loja fechada") +
+      '</span><div class="toolsRight"><a href="/" target="_blank" rel="noopener">Ver cardápio ' +
+      lineIcon("open") +
+      "</a></div>",
+  );
+  if (s.printer && ["Pedidos", "Configurações"].includes(page)) {
+    head.lastElementChild.insertAdjacentHTML(
+      "afterbegin",
+      '<a class="printerDownload" download="DoceLu-Impressao.zip" href="/DoceLu-Impressao.zip" title="Baixar DoceLu-Impressao.zip para Windows">' +
+        lineIcon("download") +
+        "Baixar atalho de impressão</a>",
+    );
+  }
+  if (s.printer && (page === "Pedidos" || printerMode)) {
+    head.lastElementChild.insertAdjacentHTML(
+      "afterbegin",
+      '<button id="printerBtn" onclick="printerMenu()">' +
+        printerLabel() +
+        "</button>",
+    );
+    queueMicrotask(paintPrinter);
+  }
+  if (sound) {
+    sound.innerHTML = lineIcon("bell") + " Ativar som";
+    sound.title = "Ativar som dos alertas";
+    head.lastElementChild.prepend(sound);
+  }
+  if (page === "Pedidos" && tabs.includes("PDV"))
+    head.lastElementChild.insertAdjacentHTML(
+      "beforeend",
+      btn("+ Novo pedido", "go('PDV')", "gold"),
+    );
+  const body = block("desk");
+  body.append(...main.childNodes);
+  main.append(side, head, body);
+  body.querySelector(":scope > h2")?.remove();
+  const group = (cls, nodes) => {
+    const a = nodes.filter(Boolean);
+    if (!a.length) return;
+    const box = block(cls);
+    a[0].before(box);
+    box.append(...a);
+    return box;
+  };
+  if ($("#start")) {
+    const filters = [...body.children];
+    const stop = filters.findIndex((el) => el.textContent === "Filtrar");
+    if (stop >= 0) group("filters", filters.slice(0, stop + 1));
+  }
+  if (page === "PDV" || page === "Produtos") {
+    const search = $("#search").parentElement;
+    $("#search").placeholder = "Digite o nome do produto";
+    if (page === "Produtos") {
+      const upload = body.querySelector("input[type=file]");
+      upload.parentElement.classList.add("importCsv");
+      upload.tabIndex = 0;
+    }
+    const cats = body.querySelector("aside");
+    const tools = group("findBar", [
+      search,
+      ...(page === "Produtos"
+        ? [
+            search.nextElementSibling,
+            search.nextElementSibling.nextElementSibling,
+          ]
+        : []),
+    ]);
+    cats.before(tools);
+    const bar = body.querySelector("nav");
+    if (page === "PDV") {
+      const receipt = block(
+        "basketPanel",
+        "<h3>" + lineIcon("PDV") + " Pedido atual</h3>",
+      );
+      const lines = block("basketLines");
+      if (!cart.length)
+        lines.innerHTML =
+          '<div class="zero">' +
+          lineIcon("PDV") +
+          "<strong>Sacola vazia</strong>Selecione um produto para começar.</div>";
+      cart.forEach((i, j) => {
+        const row = block(
+          "basketRow",
+          "<div><strong>" +
+            i.qty +
+            " × " +
+            esc(i.name) +
+            "</strong><small>" +
+            esc([...i.extras, i.note].filter(Boolean).join(" · ")) +
+            "</small></div><b>" +
+            money(i.qty * i.price) +
+            "</b>" +
+            '<div class="qtyBtns">' +
+            btn("−", "posQty(" + j + ",-1)") +
+            "<span>" +
+            i.qty +
+            "</span>" +
+            btn("+", "posQty(" + j + ",1)") +
+            '</div><div class="lineTools">' +
+            btn("Editar", "detail(" + i.id + "," + j + ")") +
+            btn("Remover", "cart.splice(" + j + ",1);changed(" + j + ")") +
+            "</div>",
+        );
+        lines.append(row);
+      });
+      bar.remove();
+      const browse = block("posBrowse");
+      browse.append(tools, cats, $("#list"));
+      body.append(browse, receipt);
+      receipt.append(lines);
+      if (lastSale && order(lastSale))
+        receipt
+          .querySelector("h3")
+          .insertAdjacentHTML(
+            "beforeend",
+            btn(
+              "Imprimir #" + lastSale,
+              "receipt(" +
+                lastSale +
+                "," +
+                (order(lastSale).paid ? 2 : 0) +
+                ")",
+            ),
+          );
+      posControls(receipt);
+    } else bar.remove();
+  }
+  if (page === "Configurações") {
+    const sections = block("settingsGrid");
+    let panel;
+    for (const el of [...body.children]) {
+      if (el.tagName === "H3") {
+        panel = block("settingsPanel");
+        sections.append(panel);
+      }
+      if (el.tagName !== "BUTTON") panel.append(el);
+    }
+    if (s.company) {
+      const c = s.company;
+      sections.append(
+        block(
+          "settingsPanel",
+          "<h3>Cadastro da empresa</h3>" +
+            field("storeName", "Nome exibido na loja", h.name) +
+            [
+              ["Razão social", c.legalName],
+              ["Nome fantasia", c.tradeName],
+              ["CNPJ", c.cnpj],
+              ["Contato", c.contact],
+              ["CEP", c.cep],
+            ]
+              .map(([k, x], j) =>
+                field(
+                  ["legalName", "tradeName", "cnpj", "contact", "cep"][j],
+                  k,
+                  x,
+                ),
+              )
+              .join(""),
+        ),
+      );
+    }
+    group("settingsActions", [...body.children]);
+    const zones = sections.querySelector("#zones");
+    zones.parentElement.hidden = true;
+    const rows = block("zoneRows");
+    zones.parentElement.before(
+      block("zonesTitle", "<strong>Bairros e taxas</strong>"),
+      rows,
+    );
+    rows.insertAdjacentHTML("afterend", btn("+ Bairro", "addZone()"));
+    body.prepend(sections);
+    Object.entries(h.zones).forEach(([name, fee]) => addZone(name, reais(fee)));
+  }
+  if (page === "Clientes") {
+    group("findBar", [...body.children].slice(0, 3));
+    $("#find").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        q = v("find");
+        draw();
+      }
+    };
+  }
+  if (page === "Caixa") {
+    const list = [...body.children],
+      start = list.findIndex(
+        (el) => el.textContent === "Caixas de hoje e em aberto",
+      );
+    if (start > 0) {
+      group("cashPanel", list.slice(0, start));
+      group("cashPanel", list.slice(start));
+    }
+  }
 }

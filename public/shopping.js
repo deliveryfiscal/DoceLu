@@ -258,6 +258,17 @@ function repeatOrder(id) {
 }
 const clean = (x) =>
     x
+      .replace(/\bc\\\s*/gi, "com ")
+      .replace(/\bs\\\s*/gi, "sem ")
+      .replace(/duas dose$/i, "duas doses")
+      .replace(/parmessão/gi, "parmesão")
+      .replace(/file de peixe á/gi, "filé de peixe à")
+      .replace(/virado á/gi, "virado à")
+      .replace(/maracuja/gi, "maracujá")
+      .replace(/prestigio/gi, "prestígio")
+      .replace(/agua mineral/gi, "água mineral")
+      .replace(/cafe passado/gi, "café passado")
+      .replace(/energetico/gi, "energético")
       .replace(/pisicna/gi, "piscina")
       .replace(/conversantes/gi, "conservantes")
       .replace(/feijoda/gi, "feijoada")
@@ -519,7 +530,7 @@ function coStart() {
 }
 const coTypes = () => [
     ...(h.pickup ? ["Retirada"] : []),
-    ...(h.delivery ? ["Entrega"] : []),
+    ...(h.delivery && Object.keys(h.zones || {}).length ? ["Entrega"] : []),
   ],
   digits = (x) => String(x || "").replace(/\D/g, ""),
   coFee = () => (draft.type === "Entrega" ? h.zones[draft.zone] || 0 : 0);
@@ -531,18 +542,27 @@ function coAddress() {
     a.number +
     (a.complement ? " - " + a.complement : "") +
     (a.ref ? " (Ref.: " + a.ref + ")" : "")
-  ).slice(0, 200);
+  );
 }
 // Primeira pendência: [passo da barra, id do campo, texto do botão].
 function coMissing() {
   let a = draft;
-  if (digits(a.phone).length < 10) return [0, "phone", "Digite o WhatsApp"];
+  if (
+    ![10, 11].includes(digits(a.phone).length) &&
+    !/^55[0-9]{10,11}$/.test(digits(a.phone))
+  )
+    return [0, "phone", "Informe o WhatsApp com DDD"];
+  if (a.name.trim().length > 80)
+    return [0, "customer", "Use até 80 caracteres no nome"];
   if (!a.name.trim()) return [0, "customer", "Informe seu nome"];
   if (a.type === "Entrega") {
-    if (!a.zone) return [1, "zone", "Escolha o bairro"];
+    if (!a.zone || !Object.hasOwn(h.zones, a.zone))
+      return [1, "zone", "Escolha o bairro"];
     if (!a.street.trim() || !a.number.trim())
       return [1, a.street.trim() ? "number" : "street", "Informe rua e número"];
   }
+  if (a.type === "Entrega" && coAddress().length > 200)
+    return [1, "street", "Resuma o endereço em até 200 caracteres"];
   if (a.later && !(Date.parse(a.when + ":00-03:00") > Date.now()))
     return [1, "when", "Escolha dia e horário"];
   if (!a.method) return [2, "", "Escolha o pagamento"];
@@ -605,6 +625,7 @@ function checkoutView() {
         )
         .join("") +
       "</div>";
+  if (!Object.hasOwn(h.zones || {}, a.zone)) a.zone = "";
   if (!types.includes(a.type)) a.type = types[0] || "";
   if (!h.methods.includes(a.method)) a.method = h.methods[0] || "";
   if (!h.open) a.later = true;
@@ -621,7 +642,12 @@ function checkoutView() {
     "</header>" +
     '<div class="co-hero"><h1>Finalize seu pedido</h1><p>Comece pelo WhatsApp. Se você já pediu neste aparelho, seus dados aparecem automaticamente.</p></div>' +
     '<ol class="co-steps">' +
-    ["WhatsApp", "Entrega", "Pagamento", "Confirmar"]
+    [
+      "Contato",
+      types.length === 1 ? types[0] : "Receber",
+      "Pagamento",
+      "Confirmar",
+    ]
       .map((t, i) => '<li id="step' + i + '">' + (i + 1) + ". " + t + "</li>")
       .join("") +
     "</ol>" +
@@ -649,12 +675,13 @@ function checkoutView() {
     ) +
     "</div></div>" +
     '<div class="co-card">' +
-    head("Entrega ou retirada", "Escolha como quer receber.") +
-    choice("type", types, a.type) +
-    "</div>" +
-    '<div class="co-card">' +
+    head(
+      types.length === 1 ? types[0] : "Entrega ou retirada",
+      types.length > 1 ? "Escolha como quer receber." : "",
+    ) +
+    (types.length > 1 ? choice("type", types, a.type) : "") +
     (a.type === "Entrega"
-      ? head("Endereço de entrega", "Escolha o bairro para calcular a taxa.") +
+      ? "<h3>Endereço de entrega</h3><small>Escolha o bairro para calcular a taxa.</small>" +
         '<div class="co-grid"><label class="co-field wide">Bairro<select id="zone"><option value="">Selecione</option>' +
         Object.entries(h.zones)
           .map(
@@ -681,10 +708,10 @@ function checkoutView() {
         ) +
         input("ref", "Ponto de referência", a.ref) +
         "</div>"
-      : head(
-          "Local de retirada",
-          h.estimate ? "Tempo estimado: " + esc(h.estimate) : "",
-        ) +
+      : "<h3>Local de retirada</h3>" +
+        (h.estimate
+          ? "<small>Tempo estimado: " + esc(h.estimate) + "</small>"
+          : "") +
         '<p class="co-place">' +
         icon("store") +
         esc(h.address) +
@@ -720,7 +747,9 @@ function checkoutView() {
     '<div class="co-card"><h2>Observação do pedido</h2><textarea id="note" maxlength="200" rows="3" placeholder="Ex.: sem açúcar, entregar na portaria, tocar a campainha">' +
     esc(a.note) +
     "</textarea></div>" +
-    '<div class="co-card co-sum"><small class="co-kicker">Resumo</small><h2>Seu pedido</h2>' +
+    '<div class="co-card co-sum">' +
+    head("Confirmar", "Confira os itens e o total antes de enviar.") +
+    "<h2>Seu pedido</h2>" +
     cart
       .map(
         (i) =>
@@ -830,12 +859,10 @@ function coUpdate() {
         esc(a.change) +
         '"></label>'
       : '<p class="co-info">' +
-        (pix
-          ? h.pixInstructions
-            ? "Os dados do Pix aparecem logo após confirmar o pedido."
-            : "A loja envia os dados do Pix pelo WhatsApp."
+        (pix && h.pixInstructions
+          ? "Os dados do Pix aparecem logo após confirmar o pedido."
           : "Pague com " +
-            esc(a.method.toLowerCase()) +
+            (pix ? "Pix" : esc(a.method.toLowerCase())) +
             " na " +
             (a.type === "Entrega" ? "entrega" : "retirada") +
             ".") +

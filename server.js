@@ -23,6 +23,7 @@ http
         js: "text/javascript",
         css: "text/css",
         webp: "image/webp",
+        zip: "application/zip",
         jpg: "image/jpeg",
       }[p.split(".").pop()],
     );

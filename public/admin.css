@@ -1,0 +1,1508 @@
+@media screen {
+  .backoffice body {
+    --ink: #182e28;
+    --muted: #5f706a;
+    --pine: #0c493a;
+    --line: #dfe5df;
+    --gold: #ffcb70;
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    background: #f5f6f2;
+    color: var(--ink);
+    font:
+      15px/1.45 system-ui,
+      sans-serif;
+  }
+  .backoffice :is(h1, h2, h3, p, b, small) {
+    color: inherit;
+  }
+  .backoffice :is(h1, h2, h3) {
+    font-family: inherit;
+    letter-spacing: -0.025em;
+  }
+  .backoffice h3 {
+    font-size: 18px;
+    margin: 0 0 14px;
+  }
+  .backoffice small {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .backoffice svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    vertical-align: middle;
+  }
+  .backoffice button,
+  .backoffice .toolsRight a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border: 1px solid #d7e0db;
+    background: white;
+    color: #234137;
+    font-size: 14px;
+    font-weight: 600;
+    border-radius: 10px;
+    min-height: 42px;
+    line-height: 1.3;
+    text-decoration: none;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  .backoffice button:hover,
+  .backoffice .toolsRight a:hover {
+    background: #ecf5f0;
+    border-color: #84ad99;
+  }
+  .backoffice button.on,
+  .backoffice .filters button,
+  .backoffice .gold,
+  .backoffice .findBar button:last-child {
+    background: var(--pine);
+    color: white;
+    border-color: var(--pine);
+  }
+  .backoffice .gold:hover,
+  .backoffice .filters button:hover {
+    background: #15604d;
+  }
+  .backoffice :is(input, select, textarea) {
+    padding: 11px 13px;
+    min-height: 44px;
+    border: 1px solid #d8e0dc;
+    border-radius: 10px;
+    color: #193529;
+    background: white;
+    font-size: 15px;
+    margin: 6px 0 0;
+    font-weight: 400;
+  }
+  .backoffice input[type="checkbox"] {
+    min-height: 0;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--pine);
+    vertical-align: middle;
+    margin: 0 8px 0 0;
+  }
+  .backoffice label {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: #43544d;
+    margin: 0 0 14px;
+  }
+  .backoffice :focus-visible {
+    outline: 3px solid #c99537;
+    outline-offset: 2px;
+  }
+  .backoffice .kicker {
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+  .backoffice .signin:has(#pass) {
+    min-height: 100dvh;
+    margin: 0 auto;
+    max-width: none;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    background: #fffefb;
+    align-items: center;
+  }
+  .loginPhoto {
+    background:
+      linear-gradient(165deg, #062e25 2%, #062e25aa 30%, transparent 67%),
+      url(/banner.webp) 65% center/cover;
+    align-self: stretch;
+    padding: 10vh 5vw;
+    color: #fff7df;
+  }
+  .loginPhoto .customLogo {
+    width: min(30vw, 370px);
+    margin: 0;
+  }
+  .workspaceTop .customLogo { display: none; }
+  .identity .customLogo { margin: 0 auto; width: 148px; }
+  .loginBox {
+    width: min(400px, 84%);
+    margin: auto;
+    padding: 32px 0;
+  }
+  .loginBox .kicker {
+    color: #956126;
+  }
+  .loginBox h1 {
+    margin: 12px 0;
+    font-size: 32px;
+  }
+  .loginBox p {
+    margin: 0 0 28px;
+    color: var(--muted);
+  }
+  .loginBox button:last-child {
+    border: 0;
+    background: none;
+    display: flex;
+    margin: 8px auto;
+  }
+  .backoffice .office {
+    --side: clamp(208px, 17vw, 260px);
+    padding: 0 0 48px var(--side);
+    min-height: 100vh;
+  }
+  .rail {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--side);
+    padding: 26px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    background: #092e26;
+    color: white;
+    overflow-y: auto;
+    z-index: 5;
+  }
+  .identity,
+  .staffCard,
+  .workspaceTop,
+  .toolsRight,
+  .metric,
+  .basketPanel h3 {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .identity {
+    font: bold 25px Georgia;
+    letter-spacing: -0.03em;
+    margin: 0 8px 12px;
+    color: #fff8e6;
+  }
+
+  .rail .kicker {
+    margin: 24px 14px 10px;
+    color: #9bb9ac;
+  }
+  .rail button {
+    width: 100%;
+    background: none;
+    border: 0;
+    color: #e2eee8;
+    justify-content: start;
+    font-size: 15px;
+    padding: 12px 14px;
+    gap: 13px;
+    margin: 1px 0;
+    font-weight: 500;
+  }
+  .rail button:hover {
+    background: #ffffff15;
+    color: white;
+  }
+  .rail button.on {
+    background: #ffcf7c;
+    color: #192d24;
+    font-weight: 700;
+  }
+  .destinations {
+    margin-bottom: 25px;
+  }
+  .staffCard {
+    margin-top: auto;
+    border-top: 1px solid #ffffff24;
+    padding: 18px 10px 12px;
+    overflow-wrap: anywhere;
+  }
+  .staffCard span {
+    background: #285349;
+    color: #fff3ce;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .staffCard small {
+    color: #bbd0c8;
+  }
+  .workspaceTop {
+    padding: 18px 3vw;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .workspaceTop h1 {
+    margin: 0;
+    font-size: 27px;
+  }
+  .toolsRight {
+    margin-left: auto;
+    gap: 8px;
+  }
+  .shopState {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 650;
+    padding: 6px 11px;
+    border-radius: 20px;
+    background: #ffefe7;
+    color: #a04e30;
+  }
+  .shopState.open {
+    background: #e7f6eb;
+    color: #126445;
+  }
+  .shopState:before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .desk {
+    max-width: 1680px;
+    margin: auto;
+    padding: 26px 3vw;
+    min-width: 0;
+  }
+  .desk
+    :is(
+      .filters,
+      .metric,
+      .emptyOrders,
+      article,
+      .settingsPanel,
+      .cashPanel,
+      .basketPanel,
+      .stats div,
+      details,
+      .row,
+      .table,
+      .pitem,
+      .item,
+      .t2
+    ) {
+    border: 1px solid var(--line);
+    background: white;
+    border-radius: 15px;
+    box-shadow: 0 2px 4px #1a301907;
+  }
+  .metrics,
+  .settingsGrid,
+  .office[data-page="Caixa"] .desk,
+  .tickets,
+  .filters,
+  .tables,
+  .desk .grid {
+    display: grid;
+    gap: 16px;
+  }
+  .metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 22px;
+  }
+  .metric {
+    padding: 20px;
+    gap: 16px;
+  }
+  .metric strong {
+    font-size: 30px;
+    line-height: 1.2;
+    display: block;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric small {
+    font-size: 14px;
+    font-weight: 550;
+    margin-bottom: 3px;
+  }
+  .metric svg,
+  .emptyOrders svg,
+  .zero svg {
+    width: 46px;
+    height: 46px;
+    padding: 11px;
+    border-radius: 14px;
+    background: #edf1ec;
+    color: #426052;
+  }
+  .metric:nth-child(2) svg {
+    background: #fff1d5;
+    color: #986519;
+  }
+  .metric:nth-child(3) svg {
+    background: #e9f0ff;
+    color: #345b9d;
+  }
+  .metric:nth-child(4) svg {
+    background: #daf4e6;
+    color: #19704f;
+  }
+  .filters {
+    padding: 18px;
+    grid-template-columns: repeat(2, minmax(0, 220px)) auto;
+    align-items: end;
+    margin-bottom: 20px;
+  }
+  .filters:has(#filter) {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  }
+  .filters button {
+    margin: 0;
+    min-height: 46px;
+    justify-self: start;
+    padding-inline: 24px;
+  }
+  .filters label,
+  .findBar label {
+    margin: 0;
+    min-width: 0;
+  }
+  .filters :is(input, select) {
+    height: 46px;
+    min-width: 0;
+  }
+  .emptyOrders,
+  .zero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 9px;
+    color: var(--muted);
+  }
+  .desk .emptyOrders {
+    padding: clamp(60px, 11vh, 140px) 20px;
+    color: var(--muted);
+  }
+  .emptyOrders svg,
+  .zero svg {
+    width: 66px;
+    height: 66px;
+    padding: 18px;
+    border-radius: 50%;
+    margin-bottom: 6px;
+    background: #eff4ee;
+  }
+  .emptyOrders strong,
+  .zero strong {
+    font-size: 19px;
+    color: var(--ink);
+  }
+  .tickets {
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+    align-items: start;
+  }
+  .tickets article {
+    margin: 0;
+    padding: 18px;
+    border-top: 4px solid #bac9c0;
+  }
+  .tickets article.st-novo {
+    border-top-color: #e4a23b;
+  }
+  .tickets article.st-em-preparo {
+    border-top-color: #638acb;
+  }
+  .tickets article.st-pronto {
+    border-top-color: #199261;
+  }
+  .tickets article > b:first-child {
+    font-size: 18px;
+    margin: 0 0 5px;
+  }
+  .tickets article > b {
+    margin: 10px 0;
+  }
+  .tickets button {
+    padding: 8px;
+    font-size: 13px;
+    min-height: 36px;
+  }
+  .tickets button[onclick^="cancelOrder"],
+  .basketRow button:last-child {
+    color: #ab4237;
+  }
+  .findBar {
+    display: flex;
+    align-items: end;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .findBar label:first-child {
+    flex: 1;
+    min-width: 200px;
+  }
+  .findBar input[type="file"] {
+    padding: 6px;
+    background: transparent;
+    max-width: 270px;
+  }
+  .desk aside {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 0 20px;
+  }
+  .desk aside button {
+    margin: 0;
+    min-width: 0;
+    min-height: 34px;
+    font-size: 13px;
+    padding: 7px 11px;
+    border-radius: 20px;
+    gap: 0;
+  }
+  .desk aside img {
+    display: none;
+  }
+  .backoffice .desk .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(192px, 100%), 1fr));
+    gap: 14px;
+  }
+  .desk .item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr;
+    align-items: end;
+    justify-items: start;
+    margin: 0;
+    gap: 12px 6px;
+    padding: 12px;
+    text-align: left;
+    overflow: hidden;
+    font-size: 15px;
+  }
+  .desk .item img,
+  .desk .item:not(:has(img)):before {
+    grid-column: 1/-1;
+    width: 100%;
+    height: 125px;
+    object-fit: cover;
+    border-radius: 10px;
+    max-width: none;
+  }
+  .desk .item:not(:has(img)):before {
+    content: "";
+    display: grid;
+    place-items: center;
+    background: #f9f5ef url(/doce-lu.webp) center / 76% auto no-repeat;
+    color: #8b704b;
+    font: italic 23px Georgia;
+  }
+  .desk .item span {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    font-weight: 600;
+    word-break: normal;
+  }
+  .desk .item small {
+    display: none;
+  }
+  .desk .item b {
+    margin: auto 0 0;
+    padding-top: 10px;
+    font-size: 16px;
+    color: #0b593f;
+  }
+  .desk .item strong {
+    border-radius: 10px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    background: #e5f3eb;
+    color: var(--pine);
+    border: none;
+    font-size: 22px;
+  }
+  .desk .item:hover,
+  .desk .table:hover,
+  .desk .row:hover {
+    border-color: #67a38b;
+    box-shadow: 0 4px 14px #153f2510;
+    background: #fcfffc;
+    color: var(--ink);
+  }
+  .desk .pitem {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 10px;
+    align-items: stretch;
+  }
+  .desk .pitem .item {
+    border: none;
+    box-shadow: none;
+  }
+  .desk .pitem strong {
+    display: none;
+  }
+  .desk .pitem > button:last-child {
+    margin: 0 10px;
+    min-height: 36px;
+  }
+  .office[data-page="PDV"] .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(275px, 23vw, 360px);
+    column-gap: 22px;
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+  }
+  .office[data-page="PDV"] .desk > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .office[data-page="PDV"] .desk .basketPanel {
+    grid-column: 2;
+    grid-row: 1/6;
+    position: sticky;
+    top: 18px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 36px);
+    padding: 18px;
+  }
+  .basketPanel h3 {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 16px;
+    margin: 0;
+  }
+  .basketLines {
+    overflow: auto;
+    min-height: 0;
+  }
+  .zero {
+    font-size: 14px;
+    padding: 60px 0;
+  }
+  .basketRow {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: start;
+    gap: 7px;
+    border-bottom: 1px solid var(--line);
+    padding: 16px 0;
+    overflow-wrap: anywhere;
+  }
+  .basketRow button {
+    min-height: 28px;
+    justify-self: start;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .basketRow b {
+    margin: 0;
+  }
+  .backoffice .desk nav {
+    position: static;
+    display: flex;
+    margin: 0;
+    padding: 14px 0 0;
+    background: none;
+    width: 100%;
+    max-width: none;
+  }
+  .backoffice .desk nav[hidden] {
+    display: none;
+  }
+  .backoffice .desk nav button {
+    width: 100%;
+    min-height: 50px;
+  }
+  .desk .tables {
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  }
+  .desk .table {
+    padding: 18px;
+    align-items: start;
+    justify-content: center;
+    gap: 7px;
+    color: #227052;
+  }
+  .desk .table b {
+    font-size: 18px;
+    margin: 0;
+    color: var(--ink);
+  }
+  .desk .table.busy {
+    background: #fff1d5;
+    color: #815717;
+  }
+  .desk .table.ready {
+    background: #d9f7e7;
+  }
+  .desk .table.bill {
+    border-color: #339576;
+  }
+  .desk .stats div {
+    padding: 17px;
+  }
+  .desk .stats b {
+    font-size: 22px;
+  }
+  .desk .row {
+    display: block;
+    margin: 7px 0;
+  }
+  .settingsGrid,
+  .office[data-page="Caixa"] .desk {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .settingsPanel,
+  .cashPanel {
+    padding: 24px;
+  }
+  .settingsPanel h3,
+  .cashPanel h3 {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin: 0 0 16px;
+  }
+  .cashPanel h3:not(:first-child) {
+    margin-top: 26px;
+  }
+  .settingsPanel:first-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+  .settingsPanel:first-child > :not(label) {
+    grid-column: 1/-1;
+  }
+  .settingsPanel p {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .settingsPanel textarea {
+    min-height: 110px;
+  }
+  .settingsActions {
+    position: sticky;
+    bottom: 0;
+    padding: 12px;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    margin-top: 15px;
+  }
+  .settingsActions button:last-child {
+    float: right;
+  }
+  .backoffice dialog {
+    padding: 24px;
+    border-radius: 18px;
+    background: #fff;
+    max-height: 90dvh;
+    color: var(--ink);
+    box-shadow: 0 22px 80px #00251644;
+  }
+  .backoffice dialog img {
+    max-height: 27vh;
+    object-fit: cover;
+    border-radius: 12px;
+  }
+  .backoffice dialog h2 {
+    font-size: 24px;
+  }
+  .backoffice dialog .gold {
+    display: block;
+    width: 100%;
+    margin-top: 14px;
+  }
+  .backoffice dialog textarea {
+    min-height: 96px;
+  }
+  .backoffice dialog .item {
+    display: flex;
+  }
+  .backoffice dialog article {
+    background: #f7f8f5;
+  }
+  .backoffice .desk :is(.t2, pre) {
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 1190px) {
+    .metrics {
+      gap: 9px;
+    }
+    .metric {
+      gap: 10px;
+      padding: 14px;
+    }
+    .metric svg {
+      width: 38px;
+      height: 38px;
+      padding: 8px;
+    }
+    .desk,
+    .workspaceTop {
+      padding-inline: 20px;
+    }
+    .filters:has(#filter) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    }
+    .filters:has(#filter) label:nth-child(3) {
+      grid-column: 1;
+    }
+    .toolsRight {
+      gap: 5px;
+    }
+    .toolsRight :is(a, button) {
+      font-size: 13px;
+      padding: 9px;
+    }
+  }
+  @media (max-width: 991px) {
+    .backoffice .office {
+      padding-left: 0;
+    }
+    .rail {
+      position: static;
+      width: 100%;
+      padding: 10px 14px;
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+    }
+    .workspaceTop .customLogo { display: block; width: 100px; margin: 0; }
+    .identity,
+    .staffCard,
+    .rail .kicker {
+      display: none;
+    }
+    .destinations {
+      display: flex;
+      margin: 0;
+      gap: 6px;
+    }
+    .rail button {
+      white-space: nowrap;
+      width: auto;
+      flex: none;
+      padding: 9px;
+    }
+    .workspaceTop {
+      padding: 14px;
+      gap: 10px;
+    }
+    .workspaceTop h1 {
+      font-size: 23px;
+    }
+    .desk {
+      padding: 16px;
+    }
+    .metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .office[data-page="PDV"] .desk,
+    .settingsGrid,
+    .office[data-page="Caixa"] .desk {
+      display: block;
+    }
+    .settingsPanel,
+    .cashPanel {
+      margin-bottom: 12px;
+    }
+    .office[data-page="PDV"] .desk .basketPanel {
+      position: fixed;
+      bottom: 0;
+      top: auto;
+      left: 0;
+      right: 0;
+      padding: 6px 14px;
+      border-radius: 0;
+      z-index: 4;
+    }
+    .basketPanel :is(h3, .basketLines) {
+      display: none;
+    }
+    .backoffice .desk nav {
+      padding: 0;
+    }
+    .backoffice .desk .grid {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+    .office[data-page="PDV"] {
+      padding-bottom: 80px;
+    }
+  }
+  @media (max-width: 700px) {
+    .backoffice .signin:has(#pass) {
+      display: block;
+    }
+    .loginPhoto {
+      padding: 25px;
+      background-position: 50% 30%;
+      margin-bottom: 12px;
+    }
+    .loginPhoto span {
+      font-size: 38px;
+    }
+    .toolsRight {
+      flex-wrap: wrap;
+      margin-left: 0;
+    }
+    .filters,
+    .filters:has(#filter) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 12px;
+      gap: 10px;
+    }
+    .filters button {
+      grid-column: 1/-1;
+      width: 100%;
+    }
+    .metric {
+      padding: 12px;
+      gap: 6px;
+    }
+    .metric strong {
+      font-size: 24px;
+    }
+    .metric small {
+      font-size: 12px;
+    }
+    .settingsActions button:last-child {
+      float: none;
+    }
+    .settingsPanel:first-child {
+      display: block;
+    }
+    .desk .stats {
+      grid-template-columns: 1fr 1fr;
+    }
+    .desk .stats b {
+      font-size: 17px;
+    }
+  }
+}
+@media print {
+  .rail,
+  .workspaceTop .toolsRight,
+  .workspaceTop .shopState,
+  .metrics,
+  .filters,
+  .settingsActions {
+    display: none !important;
+  }
+  .backoffice .office {
+    padding: 0;
+  }
+}
+@media screen {
+  .backoffice .findBar .importCsv {
+    position: relative;
+    display: flex;
+    cursor: pointer;
+    align-items: center;
+    padding: 10px 14px;
+    min-height: 42px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: white;
+  }
+  .backoffice .importCsv input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .backoffice .importCsv:focus-within {
+    outline: 3px solid #c99537;
+  }
+  .desk .pitem .item {
+    grid-template-columns: 1fr;
+  }
+  .desk .pitem .item b {
+    margin-bottom: 5px;
+  }
+  .backoffice .toolsRight a:hover,
+  .backoffice .importCsv:hover {
+    background: #ecf5f0;
+  }
+  .backoffice .desk .cashPanel button {
+    margin-top: 7px;
+  }
+  .backoffice .desk .t2 td {
+    padding: 12px;
+  }
+  .backoffice .desk .t2 + h3 {
+    margin-top: 22px;
+  }
+}
+@media screen {
+  html.backoffice {
+    height: auto;
+    overflow-y: auto;
+    scroll-padding-block: 16px 95px;
+  }
+  .backoffice body,
+  .backoffice .desk,
+  .backoffice .office {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .backoffice .rail {
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #6f978a transparent;
+  }
+  .backoffice .rail > * {
+    flex-shrink: 0;
+  }
+  .backoffice .desk .item {
+    overflow: visible;
+    min-width: 0;
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .backoffice .desk .item span {
+    height: auto;
+    align-self: stretch;
+    overflow-wrap: anywhere;
+  }
+  .backoffice .desk .pitem .item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .backoffice .desk .pitem .item small {
+    display: block;
+    padding-top: 5px;
+  }
+  .backoffice .desk .pitem .item:after {
+    content: "Editar produto";
+    color: #125d48;
+    font-size: 13px;
+  }
+  .backoffice .desk .pitem .item:has(+ button.gold):after {
+    content: "";
+  }
+  .backoffice .desk .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(183px, 100%), 1fr));
+  }
+  .backoffice .desk .pitem {
+    min-width: 0;
+  }
+  .backoffice .desk .ticket,
+  .backoffice .desk .settingsPanel,
+  .backoffice .desk .cashPanel,
+  .backoffice .desk .findBar > * {
+    min-width: 0;
+  }
+  .backoffice .desk .settingsActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    position: static;
+  }
+  .backoffice .desk .settingsActions button:last-child {
+    float: none;
+  }
+  .backoffice .desk .settingsGrid {
+    align-items: start;
+  }
+  .backoffice .desk .settingsPanel:first-child {
+    grid-column: 1/-1;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  }
+  .backoffice .desk .settingsPanel:nth-child(2) {
+    grid-row: span 3;
+  }
+  .zoneRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 80px auto;
+    gap: 7px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .backoffice .zoneRow input {
+    padding: 8px;
+    margin: 0;
+    min-width: 0;
+  }
+  .backoffice .zoneRow button,
+  .backoffice .optionRow button {
+    padding: 7px;
+    color: #92352a;
+  }
+  .zonesTitle {
+    margin: 16px 0 8px;
+  }
+  .backoffice .zoneRows + button {
+    margin-bottom: 18px;
+  }
+  .backoffice dialog[open] {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px);
+    max-width: calc(100vw - 24px);
+    margin: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 20px 90px;
+    scrollbar-gutter: stable;
+    overflow-wrap: anywhere;
+  }
+  .backoffice dialog[open]:has(.productForm) {
+    width: 665px;
+    padding-bottom: 0;
+  }
+  .backoffice dialog[open] :is(.pair, .visibility, .optionRow) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .backoffice dialog[open] .visibility {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+  }
+  .backoffice dialog[open] .optionRow {
+    grid-template-columns: minmax(0, 1fr) 106px 74px auto;
+    align-items: center;
+  }
+  .backoffice dialog[open] .optionRow > * {
+    min-width: 0;
+  }
+  .backoffice dialog[open] .optionGroup {
+    padding-block: 12px;
+    border-block-start: 1px solid var(--line);
+    margin: 14px 0;
+  }
+  .backoffice .productForm details {
+    padding: 8px 15px;
+    box-shadow: none;
+    background: #f6f8f5;
+    border-radius: 12px;
+  }
+  .backoffice .productForm summary {
+    margin: 6px 0;
+  }
+  .backoffice .productForm details[open] summary {
+    margin-bottom: 16px;
+  }
+  .backoffice .productForm img {
+    max-width: 180px;
+    object-fit: contain;
+  }
+  .backoffice .saveLine {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0;
+    background: white;
+    border-top: 1px solid var(--line);
+    z-index: 1;
+  }
+  .backoffice .saveLine button {
+    margin: 0;
+  }
+  .backoffice .moreProduct {
+    display: flex;
+    justify-content: space-between;
+    padding-bottom: 12px;
+  }
+  .backoffice .moreProduct button:last-child {
+    color: #9e4735;
+  }
+  .backoffice .desk .basketPanel nav {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .backoffice .basketPanel .basketLines {
+    overflow-y: auto;
+    min-height: 0;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding-right: 4px;
+  }
+  .backoffice .desk .basketRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .backoffice .basketRow .lineTools {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 8px;
+  }
+  .backoffice .basketRow .qtyBtns {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .backoffice .basketRow .qtyBtns button {
+    font-size: 18px;
+    padding: 4px;
+    width: 34px;
+    height: 34px;
+  }
+  .backoffice .toast {
+    bottom: 18px;
+  }
+  .backoffice .t2 {
+    table-layout: fixed;
+  }
+  .backoffice .t2 td.n {
+    white-space: normal;
+  }
+  .backoffice
+    :is(.settingsGrid, .desk, .cashPanel)
+    :is(input, select, textarea) {
+    min-width: 0;
+  }
+  @media (min-width: 992px) {
+    .backoffice .office[data-page="PDV"] .desk .basketPanel {
+      max-height: calc(100dvh - 28px);
+      top: 14px;
+      min-height: 0;
+      overflow: auto;
+    }
+    .backoffice .basketPanel h3 {
+      flex: none;
+    }
+  }
+  @media (max-height: 520px) {
+    .backoffice .office[data-page="PDV"] .desk .basketPanel {
+      padding: 10px;
+    }
+    .backoffice .basketPanel h3 {
+      display: none;
+    }
+    .backoffice .desk .basketPanel nav button {
+      min-height: 34px;
+      padding: 6px;
+    }
+  }
+  @media (max-width: 991px) {
+    .backoffice .desk .basketPanel nav {
+      display: flex;
+      gap: 10px;
+    }
+    .backoffice .rail {
+      flex-wrap: wrap;
+      overflow: visible;
+    }
+    .backoffice .rail .destinations {
+      flex-wrap: wrap;
+    }
+    .backoffice .rail > button {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+    }
+    .backoffice .destinations {
+      padding-right: 85px;
+    }
+    .backoffice .office[data-page="PDV"] {
+      padding-bottom: 100px;
+    }
+  }
+}
+.backoffice [hidden] {
+  display: none !important;
+}
+@media screen and (max-width: 991px) {
+  .backoffice .rail .destinations {
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0;
+  }
+  .backoffice .rail > .destinations button,
+  .backoffice .rail > button {
+    min-width: 0;
+    font-size: 13px;
+    gap: 6px;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  .backoffice .rail > .destinations button svg {
+    width: 16px;
+  }
+  .backoffice .rail > button {
+    top: auto;
+    bottom: 11px;
+    right: 14px;
+    width: calc((100% - 52px) / 5);
+    position: absolute;
+  }
+  .backoffice .rail {
+    position: relative;
+  }
+  .backoffice .rail:not(:has(.destinations button:nth-of-type(9))) {
+    padding-right: 105px;
+  }
+  .backoffice .rail:not(:has(.destinations button:nth-of-type(9))) > button {
+    width: 80px;
+  }
+  .backoffice
+    .rail:not(:has(.destinations button:nth-of-type(9)))
+    .destinations {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+}
+@media screen {
+  .backoffice .desk .item span {
+    overflow-wrap: anywhere;
+  }
+  .backoffice .desk .settingsActions {
+    margin-bottom: 24px;
+  }
+  .backoffice .desk .basketRow button {
+    color: var(--pine);
+  }
+  .backoffice .desk .basketRow .lineTools button:last-child {
+    color: #99342a;
+  }
+  .backoffice .desk .basketPanel nav .directSale {
+    background: #ffcf7c;
+    color: #182e28;
+    border-color: #efc071;
+  }
+  .backoffice .desk .basketPanel nav .directSale:hover {
+    background: #ffbf50;
+  }
+}
+
+@media screen {
+  .office[data-page="Pedidos"] .desk {
+    padding: 18px clamp(12px, 1.6vw, 28px);
+  }
+  .office[data-page="Pedidos"] .filters {
+    padding: 12px 15px;
+    margin-bottom: 16px;
+    gap: 10px;
+  }
+  .orderBoard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: clamp(10px, 1vw, 18px);
+  }
+  .lane-0 { --tint: #fff3dd; --edge: #edab38; --tone: #854207; --chip: #ffe1a8; }
+  .lane-1 { --tint: #eaf1ff; --edge: #5987e9; --tone: #254f9c; --chip: #d2e2ff; }
+  .lane-2 { --tint: #def5e9; --edge: #27a877; --tone: #096044; --chip: #b9ebd4; }
+  .lane {
+    background: var(--tint);
+    border-radius: 16px;
+    border-top: 4px solid var(--edge);
+    padding: clamp(8px, .8vw, 14px);
+    min-width: 0;
+    min-height: clamp(230px, 48vh, 560px);
+  }
+  .orderBoard .lane h3 {
+    color: var(--tone);
+    font-size: clamp(15px, 1.2vw, 19px);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 3px 3px 13px;
+  }
+  .lane h3 span {
+    margin-left: auto;
+    background: var(--chip);
+    border-radius: 18px;
+    padding: 3px 9px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .orderBoard .laneEmpty {
+    padding: 35px 8px;
+    text-align: center;
+    color: var(--tone);
+    font-size: 14px;
+    border-radius: 12px;
+    background: #ffffff70;
+    margin: 0;
+  }
+  .desk .lane article {
+    padding: clamp(10px, 1vw, 16px);
+    margin: 0 0 10px;
+    border: 1px solid #13241b12;
+    font-size: 14px;
+    box-shadow: 0 2px 5px #13241b0a;
+  }
+  .lane article > b:first-child { font-size: 16px; margin: 0 0 4px; }
+  .lane article > p { margin: 9px 0; }
+  .lane article > b:not(:first-child) { border-top: 1px solid var(--line); padding-top: 9px; }
+  .ticketActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .ticketActions button, .ticketActions summary {
+    font: 600 13px/1.3 system-ui;
+    min-height: 36px;
+    padding: 9px 8px;
+    margin: 0;
+  }
+  .ticketActions .advance {
+    width: 100%;
+    background: var(--tone);
+    border-color: var(--tone);
+    color: white;
+    min-height: 42px;
+    font-size: 14px;
+  }
+  .ticketActions .advance:hover { background: #102f28; }
+  .ticketActions .cancelTicket { color: #b12929; }
+  .desk .ticketActions details {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .ticketActions details[open] { width: 100%; }
+  .ticketActions details button { margin: 0 4px 4px 0; }
+  #closedOrders { margin-top: 16px; }
+  #closedOrders summary { margin: 0; padding: 4px; }
+  #closedOrders[open] summary { margin-bottom: 12px; }
+}
+@media screen and (max-width: 1199px) {
+  .office[data-page="Pedidos"] .filters:has(#filter) {
+    grid-template-columns: repeat(2,minmax(0,1fr)) minmax(0,1.12fr) minmax(0,.88fr) auto;
+    gap: 7px;
+    padding: 10px;
+  }
+  .office[data-page="Pedidos"] .filters:has(#filter) :is(label,button) {
+    grid-column: auto;
+  }
+  .office[data-page="Pedidos"] .filters :is(input,select,button) {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
+
+@media screen {
+  .backoffice .office[data-page="PDV"] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 540px;
+    padding-bottom: 0;
+  }
+  .office[data-page="PDV"] .workspaceTop { padding: 9px 18px; }
+  .backoffice .office[data-page="PDV"] .desk {
+    flex: 1;
+    width: 100%;
+    display: grid;
+    min-height: 0;
+    grid-template: minmax(0,1fr) / minmax(0,1fr) clamp(325px,29vw,450px);
+    padding: 12px;
+    gap: 14px;
+  }
+  .backoffice .desk .posBrowse {
+    display: grid;
+    grid-template: auto minmax(0,1fr) / clamp(108px,10vw,152px) minmax(0,1fr);
+    gap: 10px;
+    height: 100%;
+    min-height: 0;
+  }
+  .posBrowse .findBar { grid-column: 1/-1; margin: 0; }
+  .posBrowse .findBar label { margin: 0; font-size: 13px; }
+  .desk .posBrowse aside, .desk .posBrowse #list, .posEditor {
+    grid-auto-rows: max-content;
+    overflow: auto;
+    scrollbar-width: thin;
+    align-content: start;
+    padding: 0 4px 12px 0;
+    min-width: 0;
+    margin: 0;
+  }
+  .desk .posBrowse aside { display: grid; grid-template-columns: minmax(0,1fr); }
+  .desk .posBrowse aside button {
+    border-radius: 10px;
+    justify-content: start;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 10px;
+  }
+  .backoffice .desk .posBrowse #list {
+    grid-template-columns: repeat(auto-fill,minmax(min(143px,100%),1fr));
+    gap: 8px;
+  }
+  .posBrowse #list .item { font-size: 13px; padding: 8px; gap: 6px; overflow-wrap: anywhere; }
+  .posBrowse #list .item img { aspect-ratio: auto; max-width: none; }
+  .posBrowse #list .item img, .posBrowse #list .item:not(:has(img)):before { height: clamp(66px,11vh,112px); }
+  .posBrowse #list .item strong { padding: 5px 9px; }
+  .posBrowse:has(.posEditor) > :not(.posEditor) { display:none; }
+  .posEditor { grid-area: 1/1/-1/-1; background:white; border-radius: 12px; padding: 16px; }
+  .backoffice .office[data-page="PDV"] .desk .basketPanel {
+    position: static;
+    grid-area: 1/2;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    padding: 12px;
+    overflow: auto;
+    border-radius: 15px;
+    gap: 7px;
+    z-index: auto;
+  }
+  .backoffice .basketPanel h3 {
+    display: flex;
+    font-size: 16px;
+    gap: 6px;
+    padding-bottom: 7px;
+  }
+  .basketPanel h3 button { margin: 0 0 0 auto; min-height:32px; padding: 5px 7px; font-size: 12px; }
+  .backoffice .basketPanel .basketLines { display:block; flex:1 0 105px; min-height:105px; }
+  .basketPanel .zero { padding: 14px 0; gap: 3px; font-size: 13px; }
+  .basketPanel .zero svg { display:none; }
+  .backoffice .desk .basketRow { padding: 8px 0; font-size:14px; }
+  .backoffice .desk .basketRow .lineTools { grid-area: 2/2; gap: 4px; }
+  .basketPanel .posFields { flex: none; border-top: 1px solid var(--line); }
+  .posFields .posPair, .posFields #posSplit {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+  }
+  .posFields #posSplit { grid-template-columns: repeat(auto-fit,minmax(88px,1fr)); }
+  .desk .posFields label { display:block; margin: 5px 0 0; font-size: 12px; font-weight: 600; }
+  .desk .posFields :is(input,select) { width:100%; min-width:0; min-height: 36px; padding: 7px; margin: 2px 0 0; font-size: 14px; }
+  .desk .posFields details { padding: 0; border: none; box-shadow: none; margin: 0; }
+  .posFields summary { font-size: 13px; margin: 7px 0 0; }
+  .posFooter { border-top: 1px solid var(--line); padding-top: 6px; }
+  #posTotal { font-size: 20px; font-weight: 750; }
+  #posHint { font-size: 12px; }
+  .posFooter button { width:100%; margin: 6px 0 0; }
+  .posFooter button:disabled { opacity:.55; cursor: default; }
+  @media (max-width: 991px) {
+    .backoffice .office[data-page="PDV"] { min-height: 740px; }
+    .office[data-page="PDV"] .rail { flex:none; }
+    .backoffice .office[data-page="PDV"] .desk { gap: 8px; padding: 8px; }
+  }
+}
+
+@media screen {
+  .toolsRight:has(.printerDownload) { flex-wrap: wrap; }
+  .backoffice .toolsRight a.printerDownload {
+    color: #0c493a;
+    background: #edf7f1;
+    border-color: #badbca;
+  }
+  .backoffice .toolsRight a.printerDownload:hover { background: #d8efe2; }
+}

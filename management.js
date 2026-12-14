@@ -2,10 +2,115 @@ import { parse } from "csv-parse/sync";
 import { randomUUID, scryptSync } from "node:crypto";
 import { check, run, initial } from "./engine.js";
 const roots = () => JSON.parse(process.env.STAFF || "[]");
+const printRoles = ["admin", "gerente", "caixa", "cozinha"];
+function printState(s, b, u) {
+  if (!printRoles.includes(u?.role)) return {};
+  const p = s.printer;
+  const here = !!p && p.station === b.station;
+  return {
+    printer: {
+      active: !!p,
+      here,
+      count: p?.queue.length || 0,
+      next: here ? p.queue[0] : undefined,
+      last: p?.last,
+    },
+  };
+}
+function printCommand(s, b, u) {
+  check(
+    printRoles.includes(u?.role) &&
+      typeof b.station === "string" &&
+      /^[a-f0-9-]{36}$/.test(b.station),
+    "Acesso inválido",
+  );
+  const p = s.printer;
+  if (b.action === "enable" || b.action === "disable") {
+    check(["admin", "gerente"].includes(u.role), "Acesso inválido");
+    check(b.rev === s.rev, "Dados atualizados. Confira a impressora.");
+    if (b.action === "enable")
+      s.printer = { station: b.station, queue: p?.queue || [], last: p?.last };
+    else delete s.printer;
+    s.rev++;
+    return {};
+  }
+  check(p && p.station === b.station, "Confira a estação de impressão.");
+  const job = p.queue[0];
+  check(job && job.job === b.job, "Confira a fila de impressão.");
+  if (b.action === "take") {
+    if (job.claimed) return {};
+    const o = s.orders.find((x) => x.id === job.id);
+    const selected = o?.items.filter(
+      (i) => !job.round || i.round === job.round,
+    );
+    if (
+      !o ||
+      !selected.length ||
+      ["Finalizado", "Cancelado", "Transferido"].includes(o.status)
+    ) {
+      p.queue.shift();
+      s.rev++;
+      return {};
+    }
+    job.claimed = randomUUID();
+    s.rev++;
+    // Respeita as restrições de dados do perfil da cozinha.
+    const order = {
+      ...run(s, { op: "read" }, u).orders.find((x) => x.id === job.id),
+    };
+    if (job.round) {
+      order.items = order.items.filter((i) => i.round === job.round);
+      order.at = job.at;
+    }
+    return { order, claimed: job.claimed };
+  }
+  check(
+    job.claimed &&
+      job.claimed === b.claimed &&
+      ["done", "retry"].includes(b.action),
+    "Confira a fila.",
+  );
+  if (b.action === "retry") delete job.claimed;
+  else {
+    p.last = job.id;
+    p.queue.shift();
+  }
+  s.rev++;
+  return {};
+}
+
 export function execute(s, b, u) {
+  if (b.op === "printer") return printCommand(s, b, u);
+  if (b.op === "order" && s.printer) {
+    const rev = s.rev;
+    const result = run(s, b, u);
+    // O lançamento e a fila são gravados juntos. Reenvios não mudam a revisão.
+    if (s.rev !== rev) {
+      const order = s.orders.find((o) => o.id === result.id);
+      if (order && order.status !== "Finalizado") {
+        s.printer.queue.push({
+          job: randomUUID(),
+          id: order.id,
+          at: new Date().toISOString(),
+          round: order.table ? order.items.at(-1).round : 0,
+        });
+      }
+    }
+    return result;
+  }
   if (b.op === "read")
     return {
       ...run(s, b, u),
+      ...printState(s, b, u),
+      ...(u?.role === "admin" && s.company ? { company: s.company } : {}),
+      ...(u?.role && s.company
+        ? {
+            receiptCompany: {
+              tradeName: s.company.tradeName,
+              cnpj: s.company.cnpj,
+            },
+          }
+        : {}),
       staff:
         u?.role === "admin"
           ? (s.staff || []).map(({ name, role, enabled }) => ({

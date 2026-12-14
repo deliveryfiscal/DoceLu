@@ -368,3 +368,75 @@ article.st-cancelado {
     break-inside: avoid;
   }
 }
+
+dialog .thermal {
+  width: min(100%, 72mm);
+  margin: 10px auto;
+  background: white;
+  color: black;
+  text-align: center;
+  font: 700 14px/1.28 "Courier New", monospace;
+  overflow-wrap: anywhere;
+}
+dialog .thermal * { font-weight: 700; }
+dialog .thermal small { font-size: inherit; }
+/* Reforça os traços claros na bobina, inclusive no quadro de impressão automática. */
+dialog .thermal .customLogo {
+  display: block;
+  width: min(92%, 50mm);
+  height: auto;
+  object-fit: contain;
+  margin: 0 auto 2mm;
+  filter: grayscale(1) brightness(.67) contrast(20)
+    drop-shadow(.12mm 0 0 black) drop-shadow(0 .12mm 0 black);
+  print-color-adjust: exact;
+}
+.thermal .slipTitle {
+  border-top: 3px double;
+  border-bottom: 1px dashed;
+  padding: 1mm 0;
+  margin: 1mm 0;
+  font: bold 20px monospace;
+}
+.thermal .slipBody { text-align: left; }
+.thermal .slipRow { display: flex; justify-content: space-between; gap: 1mm; }
+.slipRow span:last-child { text-align: right; white-space: pre-wrap; }
+.thermal .slipItem { margin: 1.5mm 0; break-inside: avoid; font-size: 16px; }
+.thermal .slipItem strong { text-transform: uppercase; }
+.thermal .slipBody > .slipRow, .thermal .slipTotals {
+  border-block: 1px dashed;
+  padding: 1mm 0;
+  margin: 1mm 0;
+}
+.thermal .slipTotals, .thermal .slipEnd { break-inside: avoid; }
+.thermal .slipTotals strong { font-size: 17px; }
+@media print {
+  @page thermal { margin: 0; }
+  html:has(dialog[open] .thermal), body:has(dialog[open] .thermal) {
+    page: thermal;
+    margin: 0;
+    padding: 0;
+    background: white;
+    height: auto;
+    max-width: none;
+  }
+  dialog[open]:has(.thermal) {
+    display: block;
+    inset: auto;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  dialog[open] .thermal { width: min(90%,72mm); margin: 0 auto; padding-block: 2mm; }
+  dialog[open] .thermal * { color: black; }
+  @media (max-width: 65mm) {
+    dialog[open] .thermal { font-size: 12px; }
+    .thermal .slipItem { font-size: 14px; }
+    .thermal .slipTotals strong { font-size: 16px; }
+    .thermal .slipBody > .slipRow, .thermal .slipTotals > .slipRow { font-family: Arial, sans-serif; }
+  }
+}
+@media print { .toast { display: none !important; } }
