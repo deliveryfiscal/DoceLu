@@ -2266,24 +2266,6 @@ function client(j) {
       })
       .catch((e) => $("#corders") && ($("#corders").textContent = e.message));
 }
-function editor(op, x) {
-  show(
-    'Configuração avançada em JSON. Confira antes de salvar.<textarea id="data">' +
-      esc(json(x)) +
-      "</textarea>" +
-      btn("Salvar", 'commitEdit("' + op + '")'),
-  );
-}
-function commitEdit(op) {
-  try {
-    act(op, {
-      [op]: JSON.parse(v("data")),
-      before: op === "shop" ? h : undefined,
-    });
-  } catch {
-    alert("JSON inválido");
-  }
-}
 let editing,
   showArchived = false;
 function editProduct(id, copy = false) {
@@ -2878,8 +2860,7 @@ function settings() {
     field("whatsapp", "WhatsApp com DDI (ex.: 5511999999999)", h.whatsapp) +
     field("address", "Endereço", h.address) +
     field("message", "Aviso na vitrine", h.message) +
-    btn("Salvar configurações", "saveSettings()", "gold") +
-    btn("Configuração avançada (JSON)", 'editor("shop",h)')
+    btn("Salvar configurações", "saveSettings()", "gold")
   );
 }
 function addZone(name = "", fee = "") {
