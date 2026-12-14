@@ -1233,7 +1233,7 @@ function posControls(panel) {
     button.textContent = paid
       ? delivery
         ? "Receber e lançar entrega"
-        : "Confirmar recebimento"
+        : "Finalizar"
       : "Lançar pedido";
     if (!v("settle"))
       $("#posHint").textContent = h.methods.length
@@ -1623,7 +1623,7 @@ function boardActions(o) {
       )
     : cook
       ? "<small>Aguardando recebimento no caixa</small>"
-      : btn("Receber e finalizar", receive, "advance");
+      : btn("Finalizar", receive, "advance");
   const more =
     [
       "Aceito",
@@ -1642,9 +1642,7 @@ function boardActions(o) {
           ? btn("Comprovante", "receipt(" + o.id + ",2)")
           : (next
               ? btn(
-                  o.table || o.status === "Pronto"
-                    ? "Receber e finalizar"
-                    : "Receber",
+                  o.table || o.status === "Pronto" ? "Finalizar" : "Receber",
                   receive,
                 )
               : "") +
@@ -1748,7 +1746,7 @@ function orderActions(o) {
                 ? btn("Transferir", "transfer(" + id + ")") +
                   btn("Pré-conta", "receipt(" + id + ",1)")
                 : "") +
-              btn("Receber e finalizar", "pay(" + id + ")", "gold"))
+              btn("Finalizar", "pay(" + id + ")", "gold"))
       : o.paid
         ? btn("Comprovante", "receipt(" + id + ",2)")
         : "")
@@ -1919,7 +1917,7 @@ function pay(id) {
   let o = order(id);
   payBase = o.total + o.discount - o.extra;
   show(
-    "<h2>Receber #" +
+    "<h2>Finalizar #" +
       id +
       " · " +
       esc(o.table || o.type) +
@@ -1941,7 +1939,7 @@ function pay(id) {
       ) +
       '<p id="paysum" role="status"></p>' +
       btn(
-        "Confirmar recebimento",
+        "Finalizar",
         "act('pay',{id:" +
           id +
           ",changeFor:v('billNeed')==='yes'?n('billTender'):0,discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
