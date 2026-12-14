@@ -2818,6 +2818,7 @@ function reportView(r) {
 
 // Composição do painel. Os controles originais mantêm os mesmos eventos.
 const officePaths = {
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
   Pedidos:
     "M6 4h12a2 2 0 0 1 2 2v15l-4-2-4 2-4-2-4 2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h6",
   PDV: "M3 3h2l3 13h11l3-10H6M10 20h.01M18 20h.01M14 8v5M11.5 10.5h5",
@@ -2930,6 +2931,13 @@ function arrangeOffice(tabs) {
       lineIcon("open") +
       "</a></div>",
   );
+  if (s.printer && ["Pedidos", "Configurações"].includes(page)) {
+    head.lastElementChild.insertAdjacentHTML(
+      "afterbegin",
+      '<a class="printerDownload" download="DoceLu-Impressao.zip" href="/DoceLu-Impressao.zip" title="Baixar DoceLu-Impressao.zip para Windows">' +
+        lineIcon("download") + "Baixar atalho de impressão</a>",
+    );
+  }
   if (s.printer && (page === "Pedidos" || printerMode)) {
     head.lastElementChild.insertAdjacentHTML(
       "afterbegin",

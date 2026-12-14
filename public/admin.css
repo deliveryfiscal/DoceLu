@@ -1496,3 +1496,13 @@
     .backoffice .office[data-page="PDV"] .desk { gap: 8px; padding: 8px; }
   }
 }
+
+@media screen {
+  .toolsRight:has(.printerDownload) { flex-wrap: wrap; }
+  .backoffice .toolsRight a.printerDownload {
+    color: #0c493a;
+    background: #edf7f1;
+    border-color: #badbca;
+  }
+  .backoffice .toolsRight a.printerDownload:hover { background: #d8efe2; }
+}
