@@ -375,11 +375,17 @@ dialog .thermal {
   background: white;
   color: black;
   text-align: center;
-  font: 700 14px/1.28 "Courier New", monospace;
+  font:
+    700 14px/1.28 "Courier New",
+    monospace;
   overflow-wrap: anywhere;
 }
-dialog .thermal * { font-weight: 700; }
-dialog .thermal small { font-size: inherit; }
+dialog .thermal * {
+  font-weight: 700;
+}
+dialog .thermal small {
+  font-size: inherit;
+}
 /* Reforça os traços claros na bobina, inclusive no quadro de impressão automática. */
 dialog .thermal .customLogo {
   display: block;
@@ -387,8 +393,8 @@ dialog .thermal .customLogo {
   height: auto;
   object-fit: contain;
   margin: 0 auto 2mm;
-  filter: grayscale(1) brightness(.67) contrast(20)
-    drop-shadow(.12mm 0 0 black) drop-shadow(0 .12mm 0 black);
+  filter: grayscale(1) brightness(0.67) contrast(20)
+    drop-shadow(0.12mm 0 0 black) drop-shadow(0 0.12mm 0 black);
   print-color-adjust: exact;
 }
 .thermal .slipTitle {
@@ -398,21 +404,45 @@ dialog .thermal .customLogo {
   margin: 1mm 0;
   font: bold 20px monospace;
 }
-.thermal .slipBody { text-align: left; }
-.thermal .slipRow { display: flex; justify-content: space-between; gap: 1mm; }
-.slipRow span:last-child { text-align: right; white-space: pre-wrap; }
-.thermal .slipItem { margin: 1.5mm 0; break-inside: avoid; font-size: 16px; }
-.thermal .slipItem strong { text-transform: uppercase; }
-.thermal .slipBody > .slipRow, .thermal .slipTotals {
+.thermal .slipBody {
+  text-align: left;
+}
+.thermal .slipRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 1mm;
+}
+.slipRow span:last-child {
+  text-align: right;
+  white-space: pre-wrap;
+}
+.thermal .slipItem {
+  margin: 1.5mm 0;
+  break-inside: avoid;
+  font-size: 16px;
+}
+.thermal .slipItem strong {
+  text-transform: uppercase;
+}
+.thermal .slipBody > .slipRow,
+.thermal .slipTotals {
   border-block: 1px dashed;
   padding: 1mm 0;
   margin: 1mm 0;
 }
-.thermal .slipTotals, .thermal .slipEnd { break-inside: avoid; }
-.thermal .slipTotals strong { font-size: 17px; }
+.thermal .slipTotals,
+.thermal .slipEnd {
+  break-inside: avoid;
+}
+.thermal .slipTotals strong {
+  font-size: 17px;
+}
 @media print {
-  @page thermal { margin: 0; }
-  html:has(dialog[open] .thermal), body:has(dialog[open] .thermal) {
+  @page thermal {
+    margin: 0;
+  }
+  html:has(dialog[open] .thermal),
+  body:has(dialog[open] .thermal) {
     page: thermal;
     margin: 0;
     padding: 0;
@@ -430,13 +460,174 @@ dialog .thermal .customLogo {
     border-radius: 0;
     box-shadow: none;
   }
-  dialog[open] .thermal { width: min(90%,72mm); margin: 0 auto; padding-block: 2mm; }
-  dialog[open] .thermal * { color: black; }
+  dialog[open] .thermal {
+    width: min(90%, 72mm);
+    margin: 0 auto;
+    padding-block: 2mm;
+  }
+  dialog[open] .thermal * {
+    color: black;
+  }
   @media (max-width: 65mm) {
-    dialog[open] .thermal { font-size: 12px; }
-    .thermal .slipItem { font-size: 14px; }
-    .thermal .slipTotals strong { font-size: 16px; }
-    .thermal .slipBody > .slipRow, .thermal .slipTotals > .slipRow { font-family: Arial, sans-serif; }
+    dialog[open] .thermal {
+      font-size: 12px;
+    }
+    .thermal .slipItem {
+      font-size: 14px;
+    }
+    .thermal .slipTotals strong {
+      font-size: 16px;
+    }
+    .thermal .slipBody > .slipRow,
+    .thermal .slipTotals > .slipRow {
+      font-family: Arial, sans-serif;
+    }
   }
 }
-@media print { .toast { display: none !important; } }
+@media print {
+  .toast {
+    display: none !important;
+  }
+}
+
+/* ---------- Caixa ---------- */
+.cashBox {
+  display: grid;
+  gap: 16px;
+}
+.cashCol {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.cashBox .cashPanel {
+  background: #fff;
+  border: 1px solid var(--line, #e6e1d6);
+  border-radius: 18px;
+  padding: 18px;
+}
+.cashBox .cashHead > div {
+  display: grid;
+}
+.cashBox .cashPanel h3 {
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line, #e6e1d6);
+}
+.cashHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 10px;
+}
+.cashBox .cashHead h3 {
+  border: 0;
+  padding: 0;
+  margin: 2px 0 0;
+  font-size: 20px;
+}
+.cashHead small,
+.cashTotal small {
+  color: #6b675f;
+}
+.cashPill {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  background: #f1ece2;
+  color: #6b675f;
+}
+.cashPill.on {
+  background: #dcf3e6;
+  color: #11603f;
+}
+.cashTotal {
+  display: grid;
+  margin: 16px 0 10px;
+}
+.cashTotal b {
+  font-size: 34px;
+  line-height: 1.15;
+  color: #0e4a37;
+}
+.cashBox .stats {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+.cashBox .stats div {
+  display: grid;
+  gap: 2px;
+}
+.cashBox .stats div small:last-child:not(:first-child) {
+  font-size: 11px;
+  color: #7b766c;
+}
+.cashActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cashActions button {
+  flex: 1 1 160px;
+  margin: 0;
+}
+.cashRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #eee8dc);
+}
+.cashRow:last-child {
+  border-bottom: 0;
+}
+.cashRow span {
+  display: grid;
+}
+.cashRow span small {
+  color: #6b675f;
+}
+.cashRow > button,
+.cashRow > .finishPick {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.finishPick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.finishPick small {
+  flex-basis: 100%;
+  color: #6b675f;
+}
+.finishPick button {
+  flex: 1 1 70px;
+  margin: 0;
+}
+.cashMoves td small {
+  display: block;
+  color: #7b766c;
+}
+.cashBox .in {
+  color: #11603f;
+}
+.cashBox .out {
+  color: #a3361c;
+}
+.closeTable input {
+  width: 100%;
+  min-width: 80px;
+}
+@media (min-width: 992px) {
+  .office[data-page="Caixa"] .desk {
+    display: block;
+  }
+  .cashBox {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

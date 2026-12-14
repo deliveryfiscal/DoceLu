@@ -1087,10 +1087,8 @@ let posDraft = {},
   lastSale = 0;
 function posControls(panel) {
   const cashier = ["admin", "gerente", "caixa"].includes(s.role);
-  const canPay =
-    cashier &&
-    h.methods.length &&
-    s.cash.some((c) => c.who === s.who && !c.closed);
+  // Caixa fechado não impede receber: ele abre sozinho com fundo zero.
+  const canPay = cashier && h.methods.length;
   const ship = cashier && h.delivery && Object.keys(h.zones).length;
   const input = (id, title, type) => field(id, title, posDraft[id] || "", type);
   const fields = block(
@@ -1165,7 +1163,7 @@ function posControls(panel) {
       input("posExtra", "Acréscimo (R$)") +
       "</div></details></div>" +
       (cashier && !canPay
-        ? "<small>Caixa fechado ou sem forma de pagamento. Pedido a receber.</small>"
+        ? "<small>Sem forma de pagamento cadastrada. Pedido a receber.</small>"
         : ""),
   );
   const foot = block(
@@ -1283,7 +1281,7 @@ function posControls(panel) {
   panel.readSale = update;
   update();
 }
-function submitPos() {
+async function submitPos() {
   if (busy || !cart.length) return;
   if ($(".posEditor")) return notice("Salve o item ou volte aos produtos.");
   const { delivery, paid, total, split, valid, method, changeFor } =
@@ -1300,6 +1298,13 @@ function submitPos() {
     return alert("Confira bairro, endereço, nome e telefone.");
   const desk = $(".office .desk");
   desk.inert = true;
+  if (paid && !ownCash())
+    try {
+      await api("open", { value: 0 });
+    } catch (e) {
+      desk.inert = false;
+      return alert(e.message);
+    }
   act("order", {
     key: token,
     items: cart,
@@ -1442,46 +1447,9 @@ function panel() {
       ? "<p>Toque na mesa para lançar, servir, pedir a conta ou receber.</p>" +
         '<div class="tables">' +
         h.tables.map(tableTile).join("") +
-        "</div>" +
-        (s.cash.some((x) => x.who === s.who && !x.closed)
-          ? ""
-          : "<p>Seu caixa está fechado: abra em Caixa para receber nas mesas.</p>")
+        "</div>"
       : "<p>Nenhuma mesa cadastrada. A gerência cadastra em Configurações.</p>";
-  if (page === "Caixa")
-    html +=
-      (cash
-        ? "<h3>Meu caixa · aberto em " +
-          when(cash.at) +
-          "</h3><p>Esperado agora (fundo + recebimentos ± movimentos):</p>" +
-          kv(cash.expected) +
-          "<h3>Suprimento ou sangria</h3>" +
-          field("amount", "Valor em reais") +
-          field("reason", "Motivo") +
-          btn("Suprimento (entrada)", "move(false)") +
-          btn("Sangria (retirada)", "move(true)") +
-          "<h3>Fechamento</h3>" +
-          btn("Conferir e fechar caixa", "closeCash()", "gold")
-        : "<h3>Abrir meu caixa</h3><p>Informe o dinheiro em espécie no início (fundo de troco).</p>" +
-          field("amount", "Fundo em reais", "0") +
-          btn("Abrir caixa", "act('open',{value:n('amount')})", "gold")) +
-      "<h3>Caixas de hoje e em aberto</h3>" +
-      (s.cash
-        .map((x, j) =>
-          !x.closed || day(x.closed) === day(Date.now())
-            ? "<article><b>" +
-              esc(x.who) +
-              "</b>Aberto " +
-              when(x.at) +
-              (x.closed ? " · fechado " + when(x.closed) : " · em aberto") +
-              (x.diff
-                ? " · diferença " +
-                  money(Object.values(x.diff).reduce((a, y) => a + y, 0))
-                : "") +
-              btn("Detalhes", "cashView(" + j + ")") +
-              "</article>"
-            : "",
-        )
-        .join("") || "<p>Nenhum caixa hoje.</p>");
+  if (page === "Caixa") html += cashPage();
   if (page === "Clientes")
     html +=
       field("find", "Nome ou telefone", q) +
@@ -1617,13 +1585,13 @@ function boardActions(o) {
           Aceito: "Aceitar pedido",
           Pronto: "Pedido pronto",
           "Saiu para entrega": "Saiu para entrega",
-          Finalizado: "Finalizar pedido",
+          Finalizado: "Finalizar",
         }[next],
         "advance",
       )
     : cook
       ? "<small>Aguardando recebimento no caixa</small>"
-      : btn("Finalizar", receive, "advance");
+      : finishBtns(o, "advance");
   const more =
     [
       "Aceito",
@@ -1641,11 +1609,13 @@ function boardActions(o) {
         (o.paid
           ? btn("Comprovante", "receipt(" + o.id + ",2)")
           : (next
-              ? btn(
+              ? finishBtns(
+                  o,
+                  "",
                   o.table || o.status === "Pronto" ? "Finalizar" : "Receber",
-                  receive,
                 )
               : "") +
+            btn("Desconto ou dividir pagamento", receive) +
             (o.table
               ? btn("Transferir", "transfer(" + o.id + ")") +
                 btn("Pré-conta", "receipt(" + o.id + ",1)")
@@ -1746,7 +1716,8 @@ function orderActions(o) {
                 ? btn("Transferir", "transfer(" + id + ")") +
                   btn("Pré-conta", "receipt(" + id + ",1)")
                 : "") +
-              btn("Finalizar", "pay(" + id + ")", "gold"))
+              finishBtns(o, "gold") +
+              btn("Desconto ou dividir pagamento", "pay(" + id + ")"))
       : o.paid
         ? btn("Comprovante", "receipt(" + id + ",2)")
         : "")
@@ -1911,6 +1882,41 @@ function payments(a) {
 function values(a) {
   return Object.fromEntries(a.map((m, j) => [m, n("p" + j)]));
 }
+// Baixa direta, sem janela: registra o valor da conta na forma de pagamento
+// escolhida pelo cliente e finaliza. Sem forma definida, o botão vira uma
+// escolha rápida (Pix, Cartão, Dinheiro). Caixa fechado abre com fundo zero.
+function finishBtns(o, cls = "", label = "Finalizar") {
+  return h.methods.includes(o.method)
+    ? btn(label + " · " + o.method, "finish(" + o.id + ")", cls)
+    : '<div class="finishPick"><small>' +
+        esc(label) +
+        " com:</small>" +
+        h.methods
+          .map((m, j) => btn(m, "finish(" + o.id + "," + j + ")", cls))
+          .join("") +
+        "</div>";
+}
+const ownCash = () => s.cash.find((x) => x.who === s.who && !x.closed);
+async function finish(id, j) {
+  if (busy) return;
+  const method = j == null ? order(id)?.method : h.methods[j];
+  if (!order(id) || order(id).paid || !h.methods.includes(method)) return;
+  if (!ownCash()) {
+    await act("open", { value: 0 });
+    if (!ownCash()) return;
+  }
+  const o = order(id);
+  if (!o || o.paid) return;
+  await act("pay", {
+    id,
+    pay: { [method]: o.total },
+    discount: o.discount || 0,
+    extra: o.extra || 0,
+    changeFor: isCash(method) ? o.changeFor || 0 : 0,
+  });
+  if (!order(id) || order(id).paid)
+    notice("#" + id + " finalizado · " + method + " " + money(o.total));
+}
 // Valor base da conta (itens + taxa de entrega), antes de desconto e acréscimo.
 let payBase = 0;
 function pay(id) {
@@ -1980,17 +1986,255 @@ function move(withdraw) {
   act("move", { withdraw, value: n("amount"), reason: v("reason") });
 }
 let methods;
+// Fechamento: Pix e Cartão já vêm com o valor do sistema (confira com o
+// relatório da maquininha); o dinheiro da gaveta é contado na hora.
 function closeCash() {
-  methods = [
-    ...new Set([
-      ...h.methods,
-      ...Object.keys(s.cash.find((x) => x.who === s.who && !x.closed).expected),
-    ]),
-  ];
+  const c = ownCash();
+  if (!c) return;
+  methods = [...new Set([...h.methods, ...Object.keys(c.expected)])];
   show(
-    "<h2>Fechar caixa</h2><p>Conte e informe, em reais, quanto há de cada forma de pagamento. A diferença aparece depois do fechamento.</p>" +
-      payments(methods) +
+    "<h2>Fechar caixa</h2><p>Pix e Cartão já vêm preenchidos com o valor do sistema: ajuste só se a maquininha mostrar outro valor. Conte o dinheiro da gaveta e informe o total.</p>" +
+      '<table class="t2 closeTable"><tr><th>Forma</th><th>Sistema</th><th>Conferido</th><th>Diferença</th></tr>' +
+      methods
+        .map(
+          (m, j) =>
+            "<tr><td>" +
+            esc(m) +
+            '</td><td class="n">' +
+            money(c.expected[m] || 0) +
+            '</td><td><input id="p' +
+            j +
+            '" inputmode="decimal" placeholder="0,00" value="' +
+            (isCash(m) ? "" : reais(c.expected[m] || 0)) +
+            '"></td><td class="n" id="d' +
+            j +
+            '">—</td></tr>',
+        )
+        .join("") +
+      "</table>" +
       btn("Fechar caixa", "act('close',{count:values(methods)})", "gold"),
+  );
+  d.oninput = () => {
+    let missing = false;
+    methods.forEach((m, j) => {
+      const typed = $("#p" + j).value.trim();
+      if (!typed) missing = true;
+      const diff = n("p" + j) - (c.expected[m] || 0);
+      $("#d" + j).textContent = !typed
+        ? "—"
+        : diff
+          ? (diff > 0 ? "sobra " : "falta ") + money(Math.abs(diff))
+          : "ok";
+    });
+    d.querySelector("button.gold").disabled = missing;
+  };
+  d.oninput();
+}
+function cashMove(withdraw) {
+  show(
+    "<h2>" +
+      (withdraw ? "Retirada de dinheiro" : "Entrada de dinheiro") +
+      "</h2><p>" +
+      (withdraw
+        ? "Dinheiro que sai da gaveta (sangria), como depósito ou pagamento de fornecedor."
+        : "Dinheiro colocado na gaveta (suprimento), como reforço de troco.") +
+      "</p>" +
+      field("amount", "Valor (R$)") +
+      field("reason", "Motivo") +
+      btn("Confirmar", "move(" + withdraw + ")", "gold"),
+  );
+}
+const hm = (t) =>
+  new Date(t).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+function cashPage() {
+  const c = ownCash(),
+    manager = ["admin", "gerente"].includes(s.role),
+    pending = s.orders.filter((o) => live(o) && !o.paid),
+    got = Object.fromEntries(h.methods.map((m) => [m, 0]));
+  let total = 0,
+    sales = 0,
+    cashIn = 0,
+    cashOut = 0;
+  for (const m of c?.moves || [])
+    if (m.pay) {
+      sales++;
+      for (const [k, x] of Object.entries(m.pay))
+        if (x) {
+          got[k] = (got[k] || 0) + x;
+          total += x;
+        }
+    } else if (m.withdraw) cashOut += m.value;
+    else cashIn += m.value;
+  const drawer = c?.expected.Dinheiro || 0,
+    cashSales = Object.entries(got)
+      .filter(([k]) => isCash(k))
+      .reduce((a, [, x]) => a + x, 0),
+    float = drawer - cashSales - cashIn + cashOut,
+    tile = (t, x, sub = "") =>
+      "<div><small>" +
+      esc(t) +
+      "</small><b>" +
+      money(x) +
+      "</b>" +
+      (sub ? "<small>" + esc(sub) + "</small>" : "") +
+      "</div>",
+    row = (o) =>
+      '<div class="cashRow"><span><b>#' +
+      o.id +
+      " · " +
+      esc(o.table || o.type) +
+      "</b><small>" +
+      esc([o.name, o.status, hm(o.at)].filter(Boolean).join(" · ")) +
+      "</small></span><b>" +
+      money(o.total) +
+      "</b>" +
+      finishBtns(
+        o,
+        "gold",
+        o.table || ["Pronto", "Saiu para entrega"].includes(o.status)
+          ? "Finalizar"
+          : "Receber",
+      ) +
+      "</div>",
+    moveLine = (m) => {
+      if (m.pay) {
+        const o = s.orders.find((x) => x.id === m.id);
+        return (
+          "<tr><td>" +
+          hm(m.at) +
+          "</td><td>Venda #" +
+          m.id +
+          (o ? " · " + esc(o.table || o.type) : "") +
+          "<small>" +
+          esc(
+            Object.entries(m.pay)
+              .filter(([, x]) => x)
+              .map(([k]) => k)
+              .join(" + "),
+          ) +
+          '</small></td><td class="n in">+ ' +
+          money(Object.values(m.pay).reduce((a, x) => a + (x || 0), 0)) +
+          "</td></tr>"
+        );
+      }
+      return (
+        "<tr><td>" +
+        hm(m.at) +
+        "</td><td>" +
+        (m.withdraw ? "Retirada" : "Entrada") +
+        " de dinheiro<small>" +
+        esc(m.reason) +
+        '</small></td><td class="n ' +
+        (m.withdraw ? "out" : "in") +
+        '">' +
+        (m.withdraw ? "− " : "+ ") +
+        money(m.value) +
+        "</td></tr>"
+      );
+    };
+  const main = c
+    ? '<div class="cashPanel cashMain"><div class="cashHead"><div><small>Meu caixa</small><h3>Aberto às ' +
+      hm(c.at) +
+      (day(c.at) !== day(Date.now()) ? " de " + day(c.at) : "") +
+      '</h3></div><span class="cashPill on">Aberto</span></div>' +
+      '<div class="cashTotal"><small>Recebido neste caixa</small><b>' +
+      money(total) +
+      "</b><small>" +
+      sales +
+      (sales === 1 ? " venda" : " vendas") +
+      "</small></div>" +
+      '<div class="stats">' +
+      Object.entries(got)
+        .map(([k, x]) => tile(k, x))
+        .join("") +
+      tile(
+        "Dinheiro na gaveta",
+        drawer,
+        "troco inicial " +
+          money(float) +
+          (cashIn ? " + entradas " + money(cashIn) : "") +
+          (cashOut ? " − retiradas " + money(cashOut) : ""),
+      ) +
+      "</div>" +
+      '<div class="cashActions">' +
+      btn("+ Entrada de dinheiro", "cashMove(false)") +
+      btn("− Retirada de dinheiro", "cashMove(true)") +
+      btn("Fechar caixa", "closeCash()", "gold") +
+      "</div></div>"
+    : '<div class="cashPanel cashMain"><div class="cashHead"><div><small>Meu caixa</small><h3>Caixa fechado</h3></div><span class="cashPill">Fechado</span></div>' +
+      "<p>Ao finalizar a primeira venda o caixa abre sozinho, sem troco inicial. Se for começar com dinheiro de troco na gaveta, informe o valor e abra agora.</p>" +
+      field("amount", "Troco inicial na gaveta (R$)", "0,00") +
+      btn("Abrir caixa", "act('open',{value:n('amount')})", "gold") +
+      "</div>";
+  const toReceive =
+    '<div class="cashPanel"><h3>A receber' +
+    (pending.length
+      ? " · " +
+        pending.length +
+        " · " +
+        money(pending.reduce((a, o) => a + o.total, 0))
+      : "") +
+    "</h3>" +
+    (pending.map(row).join("") ||
+      "<p>Nenhum pedido aguardando pagamento.</p>") +
+    "</div>";
+  const moves = c
+    ? '<div class="cashPanel"><h3>Movimentos do caixa</h3>' +
+      (c.moves.length
+        ? '<table class="t2 cashMoves">' +
+          c.moves.slice().reverse().map(moveLine).join("") +
+          "</table>"
+        : "<p>Nenhum movimento ainda.</p>") +
+      "</div>"
+    : "";
+  const today = day(Date.now()),
+    others = s.cash
+      .map((x, j) => [x, j])
+      .filter(([x]) => x !== c && (!x.closed || day(x.closed) === today));
+  const history = others.length
+    ? '<div class="cashPanel"><h3>' +
+      (manager ? "Caixas de hoje" : "Meus caixas de hoje") +
+      "</h3>" +
+      others
+        .map(
+          ([x, j]) =>
+            '<div class="cashRow"><span><b>' +
+            esc(x.who) +
+            "</b><small>" +
+            hm(x.at) +
+            (x.closed ? " às " + hm(x.closed) : " · em aberto") +
+            "</small></span>" +
+            (x.diff
+              ? (() => {
+                  const t = Object.values(x.diff).reduce((a, y) => a + y, 0);
+                  return (
+                    '<b class="' +
+                    (t ? "out" : "in") +
+                    '">' +
+                    (t
+                      ? (t > 0 ? "sobra " : "falta ") + money(Math.abs(t))
+                      : "conferido") +
+                    "</b>"
+                  );
+                })()
+              : "<b></b>") +
+            btn("Detalhes", "cashView(" + j + ")") +
+            "</div>",
+        )
+        .join("") +
+      "</div>"
+    : "";
+  return (
+    '<div class="cashBox"><div class="cashCol">' +
+    main +
+    moves +
+    '</div><div class="cashCol">' +
+    toReceive +
+    history +
+    "</div></div>"
   );
 }
 function client(j) {
@@ -2487,8 +2731,7 @@ function mesa(j) {
   if (!o) return openTable(t);
   let id = o.id,
     staff = s.role !== "garcom",
-    ready = o.items.some((i) => i.st === "Pronto"),
-    cashOpen = s.cash.some((x) => x.who === s.who && !x.closed);
+    ready = o.items.some((i) => i.st === "Pronto");
   show(
     "<h2>" +
       esc(t) +
@@ -2524,10 +2767,8 @@ function mesa(j) {
             "act('bill',{id:" + id + "}).then(()=>receipt(" + id + ",1))",
           )) +
       btn("Transferir", "transfer(" + id + ")") +
-      (cashOpen
-        ? btn("Receber e fechar mesa", "pay(" + id + ")", "gold")
-        : "<p>Para receber, abra seu caixa.</p>" +
-          btn("Abrir meu caixa", "d.close();go('Caixa')")),
+      finishBtns(o, "gold", "Finalizar mesa") +
+      btn("Desconto ou dividir pagamento", "pay(" + id + ")"),
   );
 }
 function voidItem(id, k) {
@@ -3252,15 +3493,5 @@ function arrangeOffice(tabs) {
         draw();
       }
     };
-  }
-  if (page === "Caixa") {
-    const list = [...body.children],
-      start = list.findIndex(
-        (el) => el.textContent === "Caixas de hoje e em aberto",
-      );
-    if (start > 0) {
-      group("cashPanel", list.slice(0, start));
-      group("cashPanel", list.slice(start));
-    }
   }
 }
