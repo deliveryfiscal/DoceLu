@@ -375,21 +375,23 @@ dialog .thermal {
   background: white;
   color: black;
   text-align: center;
-  font: 12px/1.28 "Courier New",monospace;
+  font: 700 14px/1.28 "Courier New", monospace;
   overflow-wrap: anywhere;
 }
+dialog .thermal * { font-weight: 700; }
+dialog .thermal small { font-size: inherit; }
 dialog .thermal .customLogo { width: 34mm; height: auto; object-fit: contain; margin: 0 auto 2mm; }
 .thermal .slipTitle {
   border-top: 3px double;
   border-bottom: 1px dashed;
   padding: 1mm 0;
   margin: 1mm 0;
-  font: bold 18px monospace;
+  font: bold 20px monospace;
 }
 .thermal .slipBody { text-align: left; }
 .thermal .slipRow { display: flex; justify-content: space-between; gap: 1mm; }
 .slipRow span:last-child { text-align: right; white-space: pre-wrap; }
-.thermal .slipItem { margin: 1.5mm 0; break-inside: avoid; font-size: 14px; }
+.thermal .slipItem { margin: 1.5mm 0; break-inside: avoid; font-size: 16px; }
 .thermal .slipItem strong { text-transform: uppercase; }
 .thermal .slipBody > .slipRow, .thermal .slipTotals {
   border-block: 1px dashed;
@@ -397,7 +399,7 @@ dialog .thermal .customLogo { width: 34mm; height: auto; object-fit: contain; ma
   margin: 1mm 0;
 }
 .thermal .slipTotals, .thermal .slipEnd { break-inside: avoid; }
-.thermal .slipTotals strong { font-size: 15px; }
+.thermal .slipTotals strong { font-size: 17px; }
 @media print {
   @page thermal { margin: 0; }
   html:has(dialog[open] .thermal), body:has(dialog[open] .thermal) {
@@ -421,8 +423,10 @@ dialog .thermal .customLogo { width: 34mm; height: auto; object-fit: contain; ma
   dialog[open] .thermal { width: min(90%,72mm); margin: 0 auto; padding-block: 2mm; }
   dialog[open] .thermal * { color: black; }
   @media (max-width: 65mm) {
-    dialog[open] .thermal { font-size: 10px; }
-    .thermal .slipItem { font-size: 12px; }
+    dialog[open] .thermal { font-size: 12px; }
+    .thermal .slipItem { font-size: 14px; }
+    .thermal .slipTotals strong { font-size: 16px; }
+    .thermal .slipBody > .slipRow, .thermal .slipTotals > .slipRow { font-family: Arial, sans-serif; }
   }
 }
 @media print { .toast { display: none !important; } }
