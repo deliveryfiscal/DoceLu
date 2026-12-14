@@ -104,14 +104,252 @@ async function api(op, data = {}) {
   if (x.error) throw Error(x.error);
   return x;
 }
+// Uma única estação de impressão. O servidor reserva cada comanda antes do
+// envio, inclusive quando há mais de uma aba com o mesmo perfil.
+const printerMode =
+  admin && new URLSearchParams(location.search).get("impressao") === "1";
+let station = "",
+  printing = false,
+  printerState,
+  printError = "",
+  testOK = false,
+  offered = false;
+if (admin) {
+  try {
+    station = localStorage.doceStation ||= key();
+  } catch {}
+}
+function printerLabel() {
+  const p = printerState;
+  if (printError) return "Verificar impressão";
+  if (!p?.active) return "Impressão";
+  if (!p.here) return "Impressão em outro PC";
+  if (!printerMode) return "Abrir pelo atalho";
+  if (printing) return "Imprimindo…";
+  if (p.next?.claimed) return "Conferir #" + p.next.id;
+  return p.count ? "Fila: " + p.count : "Impressão ativa";
+}
+function paintPrinter() {
+  const el = $("#printerBtn");
+  if (!el) return;
+  el.textContent = printerLabel();
+  el.classList.toggle(
+    "on",
+    !!printerState?.here &&
+      printerMode &&
+      !printError &&
+      !printerState?.next?.claimed,
+  );
+}
+function printerMenu() {
+  const p = printerState;
+  if (!p) return;
+  const manager = ["admin", "gerente"].includes(s.role);
+  const job = p.next;
+  show(
+    '<h2 id="printOptions">Impressão automática</h2>' +
+      (printError ? '<p role="alert">' + esc(printError) + "</p>" : "") +
+      (p.active
+        ? "<p>" +
+          (p.here ? "Este computador" : "Outro computador") +
+          " · " +
+          p.count +
+          " na fila" +
+          (p.last ? " · Último envio #" + p.last : "") +
+          "</p>"
+        : "<p>Desativada</p>") +
+      (!printerMode
+        ? '<p>No Windows, defina a impressora térmica como padrão. Baixe e extraia o arquivo. Abra <b>DoceLu.cmd</b> e entre no painel pelo atalho.</p><p><a download href="/DoceLu-Impressao.zip">Baixar atalho para Windows</a></p>'
+        : "<p>Mantenha o painel aberto e conectado pelo atalho. O teste deve sair na térmica sem pedir confirmação.</p>" +
+          btn("Imprimir teste", "testPrinter()", "", printing) +
+          (manager && !p.here
+            ? btn(
+                p.active ? "Transferir para este PC" : "Ativar neste PC",
+                "setPrinter('enable')",
+                "gold",
+                !testOK || !station || printing,
+              )
+            : "")) +
+      (!manager && !p.here
+        ? "<p>Um administrador ou gerente pode ativar a estação.</p>"
+        : "") +
+      (printerMode && p.here && job?.claimed && !printing
+        ? "<p>Confira se a comanda #" +
+          job.id +
+          " saiu antes de reenviar.</p>" +
+          btn(
+            "Já saiu",
+            "resolvePrint('done','" + job.job + "','" + job.claimed + "')",
+          ) +
+          btn(
+            "Reenviar",
+            "resolvePrint('retry','" + job.job + "','" + job.claimed + "')",
+          )
+        : "") +
+      (p.active && manager
+        ? btn("Desativar", "setPrinter('disable')", "", printing)
+        : "") +
+      "<p>Entram novos pedidos de preparo, inclusive entregas e rodadas de mesa. Vendas imediatas de balcão continuam com impressão manual.</p>",
+  );
+}
+async function printerAction(action, job, claimed) {
+  return api("printer", { station, action, job, claimed });
+}
+async function setPrinter(action) {
+  if (
+    action === "enable" &&
+    (!printerMode ||
+      !testOK ||
+      !confirm(
+        "O teste saiu na térmica sem janela de confirmação? Ativar a impressão neste PC?",
+      ))
+  )
+    return;
+  if (
+    action === "disable" &&
+    !confirm(
+      "Desativar a impressão da loja e retirar os pedidos pendentes da fila?",
+    )
+  )
+    return;
+  await resolvePrint(action);
+}
+async function resolvePrint(action, job, claimed) {
+  try {
+    await printerAction(action, job, claimed);
+    printError = "";
+    d.close();
+    await refresh(true);
+  } catch (e) {
+    alert(e.message);
+    d.close();
+    await refresh(true);
+  }
+}
+async function printSlip(html) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText =
+    "position:fixed;right:0;bottom:0;width:80mm;height:1px;opacity:0;pointer-events:none;border:0";
+  document.body.append(frame);
+  let timer;
+  try {
+    const doc = frame.contentDocument;
+    const css = doc.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "/style.css";
+    const loaded = new Promise((ok, fail) => {
+      css.onload = ok;
+      css.onerror = () => fail(Error("Falha no modelo da comanda."));
+      timer = setTimeout(
+        () => fail(Error("Tempo esgotado ao preparar a comanda.")),
+        15000,
+      );
+    });
+    doc.head.append(css);
+    const slip = doc.createElement("dialog");
+    slip.open = true;
+    slip.innerHTML = html;
+    doc.body.append(slip);
+    await loaded;
+    clearTimeout(timer);
+    const img = slip.querySelector("img");
+    if (img)
+      await Promise.race([
+        img.decode(),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error("Falha ao carregar a logo.")),
+            12000,
+          );
+        }),
+      ]);
+    clearTimeout(timer);
+    await doc.fonts.ready;
+    const win = frame.contentWindow;
+    await new Promise((ok, fail) => {
+      win.onafterprint = ok;
+      timer = setTimeout(
+        () => fail(Error("Envio sem retorno. Confira a impressora.")),
+        60000,
+      );
+      win.print();
+    });
+  } finally {
+    clearTimeout(timer);
+    frame.remove();
+  }
+}
+async function testPrinter() {
+  if (printing || !printerMode) return;
+  printing = true;
+  testOK = false;
+  printError = "";
+  try {
+    await printSlip(
+      '<div class="thermal">' +
+        brand() +
+        '<div class="slipTitle">TESTE DE IMPRESSÃO</div>Doce Lu Bistrô<br>1234567890 · R$ 0,00<br>SEM VALOR FISCAL</div>',
+    );
+    testOK = true;
+  } catch (e) {
+    printError = e.message;
+  } finally {
+    printing = false;
+    paintPrinter();
+    if (d.open && d.querySelector("#printOptions")) printerMenu();
+  }
+}
+async function checkPrinter(a) {
+  if (!a.printer) {
+    printerState = null;
+    return;
+  }
+  printerState = a.printer;
+  paintPrinter();
+  if (!printerMode || printing || !station) return;
+  const job = a.printer.next;
+  if (!job || job.claimed) return;
+  printing = true;
+  paintPrinter();
+  try {
+    const claim = await printerAction("take", job.job);
+    if (!claim.order) {
+      printError = "";
+      return;
+    }
+    job.claimed = claim.claimed;
+    await printSlip(slipHTML(claim.order, job.round ? 3 : 0, a));
+    await printerAction("done", job.job, claim.claimed);
+    printError = "";
+  } catch (e) {
+    printError = "Confira a comanda #" + job.id + ". " + e.message;
+  } finally {
+    printing = false;
+    paintPrinter();
+    if (!printError) setTimeout(() => refresh(), 250);
+    else if (!d.open) notice(printError);
+  }
+}
+
 async function refresh(force = false) {
   try {
     // Sem mudanças no servidor, evita reler o documento completo.
     if (!force && s && revCheck && admin) {
       let r = await api("rev").catch(() => (revCheck = false));
-      if (r?.rev === s.rev) return;
+      if (r?.rev === s.rev) {
+        if (
+          printerMode &&
+          printerState?.next &&
+          !printing &&
+          !printerState.next.claimed
+        )
+          checkPrinter(s);
+        return;
+      }
     }
-    let a = await api("read");
+    let a = await api("read", admin ? { station } : {});
+    if (admin) checkPrinter(a);
     // Sessão vencida, desativada ou com senha trocada: volta à entrada.
     if (admin && a.expired && !a.role) {
       loginError = "Sessão encerrada. Entre novamente.";
@@ -162,6 +400,16 @@ async function refresh(force = false) {
     if (!admin) reconcile();
     if (admin || force) draw();
     else redraw();
+    if (
+      printerMode &&
+      !offered &&
+      a.printer &&
+      (!a.printer.here || a.printer.next?.claimed) &&
+      !d.open
+    ) {
+      offered = true;
+      printerMenu();
+    }
   } catch (e) {
     if (force)
       main.innerHTML =
@@ -386,7 +634,17 @@ function draw() {
     if ($("#list")) $("#list").scrollTop = listY;
     if ($("main aside")) $("main aside").scrollTop = catsY;
     if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
-  } else main.insertAdjacentHTML("afterbegin", brand());
+  } else {
+    main.insertAdjacentHTML(
+      "afterbegin",
+      brand() +
+        (s.printer && printerMode
+          ? '<button id="printerBtn" onclick="printerMenu()">' +
+            printerLabel() +
+            "</button>"
+          : ""),
+    );
+  }
   if (page === "Produtos" && s.role === "admin") {
     const toggle = block(
       "archiveTools",
@@ -887,7 +1145,7 @@ function posControls(panel) {
     };
   };
   fields.oninput = (e) => {
-    if(e.target.id === "table") $("#settle").value = "";
+    if (e.target.id === "table") $("#settle").value = "";
     if (e.target.id === "phone") {
       const digits = v("phone").replace(/\D/g, "");
       const c =
@@ -938,7 +1196,9 @@ function submitPos() {
           extra: n("posExtra"),
         }
       : {}),
-  }).finally(() => { desk.inert = false; });
+  }).finally(() => {
+    desk.inert = false;
+  });
 }
 function choose() {
   let t = (prompt("Telefone ou nome do cliente") || "").trim(),
@@ -1365,8 +1625,20 @@ function orderActions(o) {
 function receipt(id, k) {
   const o = order(id);
   if (!o) return notice("Pedido indisponível");
-  const company = s.company || s.receiptCompany || {};
   const preparation = s.role === "cozinha" || k === 3;
+  show(
+    slipHTML(o, k, s) +
+      printBtn +
+      (o.table && k === 0 && !preparation
+        ? btn("Só preparo", "receipt(" + id + ",3)")
+        : ""),
+  );
+}
+function slipHTML(o, k, state) {
+  const id = o.id,
+    h = state.shop;
+  const company = state.company || state.receiptCompany || {};
+  const preparation = state.role === "cozinha" || k === 3;
   const amount = (x) =>
     (x / 100).toLocaleString("pt-BR", {
       minimumFractionDigits: 2,
@@ -1440,38 +1712,34 @@ function receipt(id, k) {
             live(o) ? o.method || "Em aberto" : o.status,
           ) + (o.changeFor ? row("Troco para", amount(o.changeFor)) : "")) +
       "</div>";
-  show(
+  return (
     '<div class="thermal">' +
-      brand() +
-      contact +
-      "<br><strong>NÃO É DOCUMENTO FISCAL</strong>" +
-      '<div class="slipTitle">' +
-      label +
-      " " +
-      String(id).padStart(5, "0") +
-      "</div>" +
-      [
-        o.table || o.type,
-        o.name !== o.type && o.name !== o.table && o.name,
-        o.phone,
-        o.address,
-        o.when && "Agendado para " + when(o.when),
-        o.note && "Obs.: " + o.note,
-      ]
-        .filter(Boolean)
-        .map(esc)
-        .join("<br>") +
-      '<div class="slipBody">' +
-      (preparation ? "" : row("Descrição", "Qtd UN × Unit.   Total")) +
-      lines +
-      total +
-      '</div><div class="slipEnd">NÃO É DOCUMENTO FISCAL<br>Data/Hora: ' +
-      esc(stamp) +
-      "<br>Obrigado, volte sempre!</div></div>" +
-      printBtn +
-      (o.table && k === 0 && !preparation
-        ? btn("Só preparo", "receipt(" + id + ",3)")
-        : ""),
+    brand() +
+    contact +
+    "<br><strong>NÃO É DOCUMENTO FISCAL</strong>" +
+    '<div class="slipTitle">' +
+    label +
+    " " +
+    String(id).padStart(5, "0") +
+    "</div>" +
+    [
+      o.table || o.type,
+      o.name !== o.type && o.name !== o.table && o.name,
+      o.phone,
+      o.address,
+      o.when && "Agendado para " + when(o.when),
+      o.note && "Obs.: " + o.note,
+    ]
+      .filter(Boolean)
+      .map(esc)
+      .join("<br>") +
+    '<div class="slipBody">' +
+    (preparation ? "" : row("Descrição", "Qtd UN × Unit.   Total")) +
+    lines +
+    total +
+    '</div><div class="slipEnd">NÃO É DOCUMENTO FISCAL<br>Data/Hora: ' +
+    esc(stamp) +
+    "<br>Obrigado, volte sempre!</div></div>"
   );
 }
 function transfer(id) {
@@ -2662,6 +2930,15 @@ function arrangeOffice(tabs) {
       lineIcon("open") +
       "</a></div>",
   );
+  if (s.printer && (page === "Pedidos" || printerMode)) {
+    head.lastElementChild.insertAdjacentHTML(
+      "afterbegin",
+      '<button id="printerBtn" onclick="printerMenu()">' +
+        printerLabel() +
+        "</button>",
+    );
+    queueMicrotask(paintPrinter);
+  }
   if (sound) {
     sound.innerHTML = lineIcon("bell") + " Ativar som";
     sound.title = "Ativar som dos alertas";
