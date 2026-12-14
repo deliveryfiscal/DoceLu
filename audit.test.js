@@ -38,20 +38,9 @@ test("operações do caixa e da cozinha não falham por pedido novo", () => {
   let { id } = run(x, web(), null);
   run(x, web(), null);
   run(x, { op: "status", key: uuid(), rev: stale, id, status: "Aceito" }, cook);
-  run(
-    x,
-    {
-      op: "pay",
-      key: uuid(),
-      rev: stale,
-      id,
-      discount: 0,
-      extra: 0,
-      pay: { Dinheiro: 2000 },
-    },
-    admin,
-  );
+  // Pedido com forma de pagamento já entra no caixa ao ser lançado.
   assert.equal(x.orders[0].paid != null, true);
+  assert.equal(x.cash[0].expected.Dinheiro, 4000);
   // Edição de cadastro continua protegida contra sobrescrita.
   assert.throws(
     () =>
@@ -143,23 +132,35 @@ test("cozinha vê a mesa e acompanha pedido pago no balcão", () => {
   assert.equal(o.status, "Novo");
   call(x, "status", { id, status: "Em preparo" }, cook);
   call(x, "status", { id, status: "Pronto" }, cook);
-  assert.throws(() =>
-    call(x, "status", { id, status: "Cancelado", reason: T }),
-  );
+  // Cancelar exige motivo.
+  assert.throws(() => call(x, "status", { id, status: "Cancelado" }));
   call(x, "status", { id, status: "Finalizado" }, cook);
   assert.throws(() => call(x, "status", { id, status: "Pronto" }, cook));
   assert.throws(() =>
     call(x, "pay", { id, discount: 0, extra: 0, pay: { Pix: 2000 } }),
   );
-  // Pedido pronto é finalizado no recebimento; mesa fecha ao receber.
+  // Pedido do site já chega recebido: pronto, é só finalizar.
   let w = run(x, web(), null);
   call(x, "status", { id: w.id, status: "Pronto" }, cook);
-  call(x, "pay", { id: w.id, discount: 0, extra: 0, pay: { Dinheiro: 2000 } });
+  assert.throws(() =>
+    call(x, "pay", {
+      id: w.id,
+      discount: 0,
+      extra: 0,
+      pay: { Dinheiro: 2000 },
+    }),
+  );
+  call(x, "status", { id: w.id, status: "Finalizado" }, cook);
   assert.equal(x.orders.find((o) => o.id === w.id).status, "Finalizado");
+  // Balcão sem forma de pagamento: pronto é finalizado no recebimento.
+  let c = call(x, "order", { items: [{ id: 1, qty: 1, price: 2000 }] });
+  call(x, "status", { id: c.id, status: "Pronto" }, cook);
+  call(x, "pay", { id: c.id, discount: 0, extra: 0, pay: { Dinheiro: 2000 } });
+  assert.equal(x.orders.find((o) => o.id === c.id).status, "Finalizado");
   call(x, "pay", { id: mesa.id, discount: 0, extra: 0, pay: { Pix: 4000 } });
   assert.equal(x.orders.find((o) => o.id === mesa.id).status, "Finalizado");
-  // Só o pedido não pago pode ser finalizado pelo recebimento.
-  let n = run(x, web(), null);
+  // Pedido não pago não pode ser finalizado sem recebimento.
+  let n = call(x, "order", { items: [{ id: 1, qty: 1, price: 2000 }] });
   assert.throws(() =>
     call(x, "status", { id: n.id, status: "Finalizado" }, cook),
   );

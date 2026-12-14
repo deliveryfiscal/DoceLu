@@ -62,8 +62,10 @@ test("mesa, transferência, pagamento misto, caixas separados", () => {
   call("pay", b);
   assert.throws(() => call("pay", b));
   call("close", { count: { Pix: 900, Dinheiro: 1150 } });
-  assert.equal(s.cash[0].diff.Dinheiro, 0);
-  assert.equal(s.cash[1].expected.Dinheiro, 0);
+  const mine = s.cash.find((c) => c.who === "Teste"),
+    other = s.cash.find((c) => c.who === "B");
+  assert.equal(mine.diff.Dinheiro, 0);
+  assert.equal(other.expected.Dinheiro, 0);
 });
 test("preço, disponibilidade e balcão", () => {
   call("stock", { id: 1, value: null, reason: "Teste" });

@@ -340,6 +340,82 @@ export function run(s, b, user) {
       order.method.trim().toLowerCase() === "dinheiro" ? order.total : 0,
     );
   }
+  // Caixa que recebe um lançamento automático: o do próprio operador (abre
+  // com troco zero se estiver fechado); para pedidos do site, o caixa aberto
+  // mais recente da gerência/caixa, ou abre um para a gerência.
+  function targetCash() {
+    if (sell) {
+      if (!cash) {
+        cash = { who, at, expected: { Dinheiro: 0 }, moves: [] };
+        s.cash.push(cash);
+      }
+      return cash;
+    }
+    const staff = (s.staff || []).filter((x) => x.enabled !== false);
+    const desk = (n) =>
+      staff.some(
+        (x) => x.name === n && ["admin", "gerente", "caixa"].includes(x.role),
+      );
+    const open = s.cash.filter((x) => !x.closed);
+    let c = open.findLast((x) => desk(x.who)) || open.at(-1);
+    if (!c) {
+      const owner =
+        staff.find((x) => x.role === "admin") ||
+        staff.find((x) => ["gerente", "caixa"].includes(x.role));
+      c = {
+        who: owner?.name || "Loja",
+        at,
+        expected: { Dinheiro: 0 },
+        moves: [],
+      };
+      s.cash.push(c);
+    }
+    return c;
+  }
+  // Pedido com forma de pagamento definida conta como recebido ao ser
+  // lançado. Mesa continua aberta até fechar a conta.
+  function autoPay(order) {
+    if (
+      order.paid ||
+      order.type === "Mesa" ||
+      !shop.methods.includes(order.method) ||
+      Object.hasOwn(Object.prototype, order.method)
+    )
+      return;
+    const c = targetCash();
+    order.paid = at;
+    order.pay = { [order.method]: order.total };
+    c.expected[order.method] = (c.expected[order.method] || 0) + order.total;
+    c.moves.push({ id: order.id, at, pay: order.pay });
+    order.history.push({ op: "pay", who, at, id: order.id, auto: true });
+  }
+  // Estorna do caixa parte ou todo o valor recebido (cancelamento de pedido
+  // ou de item). Se o caixa do recebimento já foi fechado, o estorno entra
+  // no caixa de quem cancela.
+  function refund(order, amount) {
+    if (!order.paid || amount <= 0) return;
+    let c = s.cash.find(
+      (x) => !x.closed && x.moves.some((m) => m.pay && m.id === order.id),
+    );
+    if (!c) {
+      if (!cash) {
+        cash = { who, at, expected: { Dinheiro: 0 }, moves: [] };
+        s.cash.push(cash);
+      }
+      c = cash;
+    }
+    const back = {};
+    for (const [k, v] of Object.entries(order.pay).reverse()) {
+      const x = Math.min(v, amount);
+      if (!x) continue;
+      back[k] = -x;
+      order.pay[k] = v - x;
+      c.expected[k] = (c.expected[k] || 0) - x;
+      amount -= x;
+      if (!amount) break;
+    }
+    c.moves.push({ id: order.id, at, pay: back, refund: true });
+  }
   function receive(payment) {
     o.discount = num(b.discount);
     o.extra = num(b.extra);
@@ -757,6 +833,7 @@ export function run(s, b, user) {
         cash.moves.push({ id: o.id, at, pay: o.pay });
         o.history.push({ op: "pay", who, at, id: o.id });
       }
+      autoPay(o);
       s.orders.push(o);
       out.id = o.id;
       if (o.phone && !s.clients.some((x) => x.phone === o.phone))
@@ -821,9 +898,15 @@ export function run(s, b, user) {
           ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
         ].includes(b.status) ||
           (o.paid && b.status === "Finalizado") ||
-          (cashier && !o.paid && b.status === "Cancelado" && b.reason),
-        "Confira a situação. Pedido pago não pode ser cancelado aqui.",
+          (cashier && b.status === "Cancelado" && b.reason),
+        "Confira a situação do pedido.",
       );
+      if (b.status === "Cancelado" && o.paid) {
+        refund(o, o.total);
+        delete o.paid;
+        delete o.pay;
+        delete o.changeFor;
+      }
       o.status = b.status;
       if (o.status === "Pronto")
         for (let i of o.items) if (i.st === "Novo") i.st = "Pronto";
@@ -882,7 +965,7 @@ export function run(s, b, user) {
       // Cancela um item da conta, com motivo. O garçom só cancela o que a
       // cozinha ainda não aceitou; caixa e gerência, qualquer item não pago.
       check(
-        sell && o && !o.paid && !closed.includes(o.status),
+        sell && o && (!o.paid || cashier) && !closed.includes(o.status),
         "Pedido não encontrado ou já encerrado",
       );
       let k = num(b.index),
@@ -897,8 +980,14 @@ export function run(s, b, user) {
       let p = s.products.find((x) => x.id === i.id);
       if (p) stock(p, i.qty);
       b.reason = b.reason + " · " + i.qty + " × " + i.name;
+      const before = o.total;
       o.total = total(o);
-      if (!o.items.length) o.status = "Cancelado";
+      if (o.paid) refund(o, before - Math.max(0, o.total));
+      if (!o.items.length) {
+        o.status = "Cancelado";
+        delete o.paid;
+        delete o.pay;
+      }
       break;
     }
     case "avail": {

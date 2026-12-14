@@ -25,7 +25,7 @@ function store() {
   return { state, call, items, price: items[0].price };
 }
 
-test("Entrega pendente guarda o troco, inclui a taxa e não movimenta o caixa", () => {
+test("Entrega com forma definida entra recebida, guarda o troco e estorna ao cancelar", () => {
   const { state, call, items, price } = store();
   const delivery = {
     items,
@@ -43,18 +43,18 @@ test("Entrega pendente guarda o troco, inclui a taxa e não movimenta o caixa", 
   assert.throws(() => call("order", { ...delivery, posMethod: "" }));
   const { id } = call("order", delivery);
   assert.equal(state.orders[0].changeFor, price + 500);
+  assert.ok(state.orders[0].paid);
+  // Caixa fechado abre sozinho, sem troco inicial, já com o recebimento.
+  assert.equal(state.cash.length, 1);
+  assert.equal(state.cash[0].expected.Dinheiro, price + 400);
+  assert.throws(() =>
+    call("pay", { id, discount: 0, extra: 0, pay: { Pix: price + 400 } }),
+  );
+  assert.throws(() => call("status", { id, status: "Cancelado" }));
+  call("status", { id, status: "Cancelado", reason: "Teste" });
   assert.equal(state.orders[0].paid, undefined);
-  assert.equal(state.cash.length, 0);
-  call("open", { value: 0 });
-  call("pay", {
-    id,
-    discount: 0,
-    extra: 0,
-    pay: { Pix: price + 400 },
-    changeFor: 0,
-  });
-  assert.equal(state.orders[0].changeFor, undefined);
-  assert.equal(state.orders[0].method, "Pix");
+  assert.equal(state.cash[0].expected.Dinheiro, 0);
+  assert.equal(state.cash[0].moves.at(-1).refund, true);
 });
 
 test("Pagamento dividido calcula troco apenas em dinheiro sem somar troco ao caixa", () => {
@@ -86,4 +86,56 @@ test("Troco na mesa considera também as rodadas anteriores", () => {
   assert.throws(() => call("order", data));
   call("order", { ...data, changeFor: price * 2 + 100 });
   assert.equal(state.orders[0].total, price * 2);
+});
+
+test("Pedido do site entra recebido no caixa da gerência e item cancelado é estornado", () => {
+  const { state, call, items, price } = store();
+  state.shop.open = true;
+  state.shop.pickup = true;
+  state.staff = [{ name: "Dona", role: "admin", enabled: true }];
+  const site = (extra = {}) =>
+    run(
+      state,
+      {
+        op: "order",
+        key: crypto.randomUUID(),
+        name: "TESTE VENDRA — NÃO PRODUZIR",
+        phone: "11900000000",
+        type: "Retirada",
+        method: "Pix",
+        items: [...items, ...items],
+        ...extra,
+      },
+      null,
+    );
+  const { id } = site();
+  const order = state.orders.find((o) => o.id === id);
+  assert.ok(order.paid);
+  assert.equal(state.cash.length, 1);
+  assert.equal(state.cash[0].who, "Dona");
+  assert.equal(state.cash[0].expected.Pix, price * 2);
+  // Segundo pedido vai para o mesmo caixa aberto.
+  site();
+  assert.equal(state.cash.length, 1);
+  assert.equal(state.cash[0].expected.Pix, price * 4);
+  // Caixa cancela um item do pedido pago: valor volta do caixa.
+  run(
+    state,
+    {
+      op: "void",
+      key: crypto.randomUUID(),
+      rev: state.rev,
+      id,
+      index: 0,
+      name: order.items[0].name,
+      reason: "Teste",
+    },
+    { name: "Dona", role: "admin" },
+  );
+  assert.equal(order.total, price);
+  assert.equal(order.pay.Pix, price);
+  assert.equal(state.cash[0].expected.Pix, price * 3);
+  // Mesa não é recebida automaticamente.
+  call("order", { items, table: "Mesa 1" });
+  assert.equal(state.orders.at(-1).paid, undefined);
 });

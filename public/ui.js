@@ -1142,12 +1142,12 @@ function posControls(panel) {
         ],
         posDraft.settle,
       ) +
-      '</label><label id="timing">Recebimento' +
+      '</label><label id="timing">Pedido' +
       pick(
         "collect",
         [
-          ["later", "Receber depois"],
-          ["now", "Receber agora"],
+          ["later", "Enviar à cozinha"],
+          ["now", "Entregar agora"],
         ],
         posDraft.collect,
       ) +
@@ -1226,7 +1226,7 @@ function posControls(panel) {
                 ? delivery
                   ? "Enviar à cozinha após receber."
                   : "Venda imediata, sem passar pela cozinha."
-                : "Enviar à cozinha com pagamento pendente.");
+                : "Enviar à cozinha. O pagamento já entra no caixa.");
     const button = foot.querySelector("button");
     button.textContent = paid
       ? delivery
@@ -1607,7 +1607,10 @@ function boardActions(o) {
       ? ""
       : btn("Histórico", "orderLog(" + o.id + ")") +
         (o.paid
-          ? btn("Comprovante", "receipt(" + o.id + ",2)")
+          ? btn("Comprovante", "receipt(" + o.id + ",2)") +
+            (s.role === "garcom"
+              ? ""
+              : btn("Cancelar", "cancelOrder(" + o.id + ")", "cancelTicket"))
           : (next
               ? finishBtns(
                   o,
@@ -1710,7 +1713,10 @@ function orderActions(o) {
         (s.role === "cozinha"
           ? ""
           : o.paid
-            ? btn("Comprovante", "receipt(" + id + ",2)")
+            ? btn("Comprovante", "receipt(" + id + ",2)") +
+              (s.role === "garcom"
+                ? ""
+                : btn("Cancelar", "cancelOrder(" + id + ")"))
             : btn("Cancelar", "cancelOrder(" + id + ")") +
               (o.table
                 ? btn("Transferir", "transfer(" + id + ")") +
@@ -2052,7 +2058,6 @@ const hm = (t) =>
 function cashPage() {
   const c = ownCash(),
     manager = ["admin", "gerente"].includes(s.role),
-    pending = s.orders.filter((o) => live(o) && !o.paid),
     got = Object.fromEntries(h.methods.map((m) => [m, 0]));
   let total = 0,
     sales = 0,
@@ -2060,7 +2065,7 @@ function cashPage() {
     cashOut = 0;
   for (const m of c?.moves || [])
     if (m.pay) {
-      sales++;
+      if (!m.refund) sales++;
       for (const [k, x] of Object.entries(m.pay))
         if (x) {
           got[k] = (got[k] || 0) + x;
@@ -2101,11 +2106,13 @@ function cashPage() {
       "</div>",
     moveLine = (m) => {
       if (m.pay) {
-        const o = s.orders.find((x) => x.id === m.id);
+        const o = s.orders.find((x) => x.id === m.id),
+          value = Object.values(m.pay).reduce((a, x) => a + (x || 0), 0);
         return (
           "<tr><td>" +
           hm(m.at) +
-          "</td><td>Venda #" +
+          "</td><td>" +
+          (m.refund ? "Estorno #" : "Venda #") +
           m.id +
           (o ? " · " + esc(o.table || o.type) : "") +
           "<small>" +
@@ -2115,8 +2122,9 @@ function cashPage() {
               .map(([k]) => k)
               .join(" + "),
           ) +
-          '</small></td><td class="n in">+ ' +
-          money(Object.values(m.pay).reduce((a, x) => a + (x || 0), 0)) +
+          '</small></td><td class="n ' +
+          (value < 0 ? 'out">− ' : 'in">+ ') +
+          money(Math.abs(value)) +
           "</td></tr>"
         );
       }
@@ -2165,22 +2173,10 @@ function cashPage() {
       btn("Fechar caixa", "closeCash()", "gold") +
       "</div></div>"
     : '<div class="cashPanel cashMain"><div class="cashHead"><div><small>Meu caixa</small><h3>Caixa fechado</h3></div><span class="cashPill">Fechado</span></div>' +
-      "<p>Ao finalizar a primeira venda o caixa abre sozinho, sem troco inicial. Se for começar com dinheiro de troco na gaveta, informe o valor e abra agora.</p>" +
+      "<p>Os pagamentos entram aqui sozinhos: o caixa abre automaticamente, sem troco inicial, no primeiro pedido. Se for começar com dinheiro de troco na gaveta, informe o valor e abra agora.</p>" +
       field("amount", "Troco inicial na gaveta (R$)", "0,00") +
       btn("Abrir caixa", "act('open',{value:n('amount')})", "gold") +
       "</div>";
-  const toReceive =
-    '<div class="cashPanel"><h3>A receber' +
-    (pending.length
-      ? " · " +
-        pending.length +
-        " · " +
-        money(pending.reduce((a, o) => a + o.total, 0))
-      : "") +
-    "</h3>" +
-    (pending.map(row).join("") ||
-      "<p>Nenhum pedido aguardando pagamento.</p>") +
-    "</div>";
   const moves = c
     ? '<div class="cashPanel"><h3>Movimentos do caixa</h3>' +
       (c.moves.length
@@ -2230,9 +2226,8 @@ function cashPage() {
   return (
     '<div class="cashBox"><div class="cashCol">' +
     main +
-    moves +
     '</div><div class="cashCol">' +
-    toReceive +
+    moves +
     history +
     "</div></div>"
   );
@@ -3029,7 +3024,11 @@ const when = (t) =>
     import: "Importação",
   };
 function cancelOrder(id) {
-  let r = prompt("Motivo do cancelamento do pedido #" + id);
+  let r = prompt(
+    "Motivo do cancelamento do pedido #" +
+      id +
+      (order(id)?.paid ? " (o valor sai do caixa)" : ""),
+  );
   if (r?.trim()) act("status", { id, status: "Cancelado", reason: r.trim() });
 }
 function orderLog(id) {
@@ -3106,7 +3105,7 @@ function cashView(j) {
               when(m.at) +
               "</td><td>" +
               (m.pay
-                ? "Recebimento #" +
+                ? (m.refund ? "Estorno #" : "Recebimento #") +
                   m.id +
                   " · " +
                   esc(
