@@ -210,8 +210,33 @@ function go(p) {
   draw();
   scrollTo(0, 0);
 }
+const largePanel = matchMedia("(min-width: 992px)");
+let panelStyle;
+if (admin) {
+  largePanel.addEventListener("change", () => {
+    if (
+      s?.role &&
+      !d.open &&
+      !dirty &&
+      !busy &&
+      !document.activeElement.matches("input,select,textarea")
+    )
+      draw();
+  });
+}
 function draw() {
   if (!admin) return storefront();
+  const desktop = largePanel.matches;
+  if (desktop && !panelStyle) {
+    panelStyle = document.createElement("link");
+    panelStyle.rel = "stylesheet";
+    panelStyle.href = "/admin.css";
+    document.head.append(panelStyle);
+  }
+  if (panelStyle) panelStyle.disabled = !desktop;
+  document.documentElement.classList.toggle("backoffice", desktop);
+  main.className = "";
+  delete main.dataset.page;
   if (admin && !s.role) {
     main.innerHTML =
       "<h1>Equipe Doce Lu</h1>" +
@@ -220,6 +245,7 @@ function draw() {
       field("user", "Usuário") +
       field("pass", "Senha", "", "password") +
       btn("Entrar", "signIn()", "gold");
+    if (desktop) arrangeLogin();
     return;
   }
   let mgr = ["admin", "gerente"].includes(s.role),
@@ -305,6 +331,7 @@ function draw() {
     };
     list();
   } else panel();
+  if (desktop) arrangeOffice(tabs);
 }
 function category(i) {
   cat = [...new Set(s.products.map((p) => p.cat))][i - 1] || "";
@@ -1781,4 +1808,299 @@ function reportView(r) {
       )
       .join("") || "<p>Nenhum caixa no período.</p>")
   );
+}
+
+// Composição do painel. Os controles originais mantêm os mesmos eventos.
+const officePaths = {
+  Pedidos:
+    "M6 4h12a2 2 0 0 1 2 2v15l-4-2-4 2-4-2-4 2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h6",
+  PDV: "M3 3h2l3 13h11l3-10H6M10 20h.01M18 20h.01M14 8v5M11.5 10.5h5",
+  Mesas: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
+  Caixa: "M3 7h18v14H3zM3 7V5l14-3v5M21 12h-7v5h7M17 14.5h.1",
+  Clientes:
+    "M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 5q5 3 0 6M20 14l2 3",
+  Produtos: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7 5l9 5",
+  Configurações:
+    "M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4h4v4H9zM15 10h4v4h-4zM6 16h4v4H6z",
+  Relatórios: "M3 3v18h18M8 16v-5m5 5V5m5 11V8",
+  Auditoria: "M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2",
+  Sair: "M10 3H4v18h6M9 12h12m-5-5 5 5-5 5",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
+  check: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6",
+  bell: "M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 21h4",
+  open: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
+};
+const lineIcon = (name) =>
+  '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+  officePaths[name] +
+  '"/></svg>';
+function block(cls, html = "") {
+  const el = document.createElement("div");
+  el.className = cls;
+  el.innerHTML = html;
+  return el;
+}
+function arrangeLogin() {
+  main.className = "signin";
+  const login = block("loginBox");
+  login.append(...main.childNodes);
+  const first = login.querySelector("button");
+  login.append(first);
+  login.querySelector("h1").outerHTML =
+    '<span class="kicker">DOCE LU BISTRÔ</span><h1>Acesso da equipe</h1><p>Entre para gerenciar a loja.</p>';
+  main.append(
+    block(
+      "loginPhoto",
+      "<span>Doce Lu</span><small>CONFEITARIA CASEIRA</small>",
+    ),
+    login,
+  );
+  $("#user").autocomplete = "username";
+  $("#pass").autocomplete = "current-password";
+  login.onkeydown = (e) => {
+    if (e.key === "Enter" && e.target.matches("input")) {
+      e.preventDefault();
+      signIn();
+    }
+  };
+}
+function arrangeOffice(tabs) {
+  main.className = "office";
+  main.dataset.page = page;
+  const title = main.firstElementChild;
+  const links = [...main.children].slice(1, 1 + tabs.length);
+  const exit = links.at(-1).nextElementSibling;
+  const sound =
+    exit.nextElementSibling?.matches("button.gold") &&
+    exit.nextElementSibling.textContent.includes("alertas")
+      ? exit.nextElementSibling
+      : null;
+  title.remove();
+  const side = block(
+    "rail",
+    '<div class="identity"><span class="seal">D</span><div>Doce Lu<small>BISTRÔ</small></div></div>',
+  );
+  const area = block("destinations");
+  for (const group of [
+    ["Atendimento", "Pedidos", "PDV", "Mesas", "Caixa"],
+    [
+      "Gestão",
+      "Clientes",
+      "Produtos",
+      "Relatórios",
+      "Auditoria",
+      "Configurações",
+    ],
+  ]) {
+    const allowed = group.slice(1).filter((t) => tabs.includes(t));
+    if (!allowed.length) continue;
+    area.insertAdjacentHTML(
+      "beforeend",
+      '<small class="kicker">' + group[0] + "</small>",
+    );
+    for (const t of allowed) {
+      const link = links[tabs.indexOf(t)];
+      link.insertAdjacentHTML("afterbegin", lineIcon(t));
+      if (t === page) link.setAttribute("aria-current", "page");
+      area.append(link);
+    }
+  }
+  exit.insertAdjacentHTML("afterbegin", lineIcon("Sair"));
+  side.append(
+    area,
+    block(
+      "staffCard",
+      "<span>" +
+        esc(s.who.slice(0, 1).toUpperCase()) +
+        "</span><div>" +
+        esc(s.who) +
+        "<small>" +
+        esc(roles[s.role]) +
+        "</small></div>",
+    ),
+    exit,
+  );
+  const head = block(
+    "workspaceTop",
+    "<h1>" +
+      esc(page) +
+      '</h1><span class="shopState ' +
+      (h.open ? "open" : "") +
+      '">' +
+      (h.open ? "Loja aberta" : "Loja fechada") +
+      '</span><div class="toolsRight"><a href="/" target="_blank" rel="noopener">Ver cardápio ' +
+      lineIcon("open") +
+      "</a></div>",
+  );
+  if (sound) {
+    sound.innerHTML = lineIcon("bell") + " Ativar som";
+    sound.title = "Ativar som dos alertas";
+    head.lastElementChild.prepend(sound);
+  }
+  if (page === "Pedidos" && tabs.includes("PDV"))
+    head.lastElementChild.insertAdjacentHTML(
+      "beforeend",
+      btn("+ Novo pedido", "go('PDV')", "gold"),
+    );
+  const body = block("desk");
+  body.append(...main.childNodes);
+  main.append(side, head, body);
+  body.querySelector(":scope > h2")?.remove();
+  const group = (cls, nodes) => {
+    const a = nodes.filter(Boolean);
+    if (!a.length) return;
+    const box = block(cls);
+    a[0].before(box);
+    box.append(...a);
+    return box;
+  };
+  if ($("#start")) {
+    const filters = [...body.children];
+    const stop = filters.findIndex((el) => el.textContent === "Filtrar");
+    if (stop >= 0) group("filters", filters.slice(0, stop + 1));
+  }
+  if (page === "Pedidos") {
+    const current = s.orders.filter(live);
+    const summary = block("metrics");
+    for (const [name, symbol, label] of [
+      ["", "Pedidos", "Em aberto"],
+      ["Novo", "bell", "Novos"],
+      ["Em preparo", "clock", "Em preparo"],
+      ["Pronto", "check", "Prontos"],
+    ]) {
+      const count = current.filter((o) => !name || o.status === name).length;
+      const tile = block(
+        "metric",
+        lineIcon(symbol) +
+          "<div><small>" +
+          label +
+          "</small><strong>" +
+          count +
+          "</strong></div>",
+      );
+      summary.append(tile);
+    }
+    summary.setAttribute("aria-label", "Fila atual, independente dos filtros");
+    summary.title =
+      "Pedidos em andamento, independentemente do período e dos filtros";
+    body.prepend(summary);
+    const cards = [...body.querySelectorAll(":scope > article")];
+    group("tickets", cards);
+    const empty = [...body.children].find(
+      (el) => el.textContent === "Nenhum pedido neste filtro.",
+    );
+    if (empty) {
+      empty.className = "emptyOrders";
+      empty.innerHTML =
+        lineIcon("Pedidos") +
+        "<strong>Nenhum pedido neste filtro</strong><span>" +
+        (filter || channel
+          ? "Altere os filtros para consultar outros pedidos."
+          : "Os novos pedidos aparecerão aqui automaticamente.") +
+        "</span>";
+    }
+  }
+  if (page === "PDV" || page === "Produtos") {
+    const search = $("#search").parentElement;
+    $("#search").placeholder = "Digite o nome do produto";
+    if (page === "Produtos") {
+      const upload = body.querySelector("input[type=file]");
+      upload.parentElement.classList.add("importCsv");
+      upload.tabIndex = 0;
+    }
+    const cats = body.querySelector("aside");
+    const tools = group("findBar", [
+      search,
+      ...(page === "Produtos"
+        ? [
+            search.nextElementSibling,
+            search.nextElementSibling.nextElementSibling,
+          ]
+        : []),
+    ]);
+    cats.before(tools);
+    const bar = body.querySelector("nav");
+    if (page === "PDV") {
+      const receipt = block(
+        "basketPanel",
+        "<h3>" + lineIcon("PDV") + " Pedido atual</h3>",
+      );
+      const lines = block("basketLines");
+      if (!cart.length)
+        lines.innerHTML =
+          '<div class="zero">' +
+          lineIcon("PDV") +
+          "<strong>Sacola vazia</strong>Selecione um produto para começar.</div>";
+      cart.forEach((i, j) => {
+        const row = block(
+          "basketRow",
+          "<div><strong>" +
+            i.qty +
+            " × " +
+            esc(i.name) +
+            "</strong><small>" +
+            esc([...i.extras, i.note].filter(Boolean).join(" · ")) +
+            "</small></div><b>" +
+            money(i.qty * i.price) +
+            "</b>" +
+            btn("Editar", "detail(" + i.id + "," + j + ")") +
+            btn("Remover", "cart.splice(" + j + ",1);changed()"),
+        );
+        lines.append(row);
+      });
+      receipt.append(lines, bar);
+      body.append(receipt);
+    } else bar.remove();
+  }
+  if (page === "Configurações") {
+    const sections = block("settingsGrid");
+    let panel;
+    for (const el of [...body.children]) {
+      if (el.tagName === "H3") {
+        panel = block("settingsPanel");
+        sections.append(panel);
+      }
+      if (el.tagName !== "BUTTON") panel.append(el);
+    }
+    if (s.company) {
+      const c = s.company;
+      sections.append(
+        block(
+          "settingsPanel",
+          "<h3>Cadastro da empresa</h3>" +
+            [
+              ["Razão social", c.legalName],
+              ["Nome fantasia", c.tradeName],
+              ["CNPJ", c.cnpj],
+              ["Contato", c.contact],
+              ["CEP", c.cep],
+            ]
+              .map(([k, v]) => "<p>" + k + "<b>" + esc(v) + "</b></p>")
+              .join(""),
+        ),
+      );
+    }
+    group("settingsActions", [...body.children]);
+    body.prepend(sections);
+  }
+  if (page === "Clientes") {
+    group("findBar", [...body.children].slice(0, 3));
+    $("#find").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        q = v("find");
+        draw();
+      }
+    };
+  }
+  if (page === "Caixa") {
+    const list = [...body.children],
+      start = list.findIndex(
+        (el) => el.textContent === "Caixas de hoje e em aberto",
+      );
+    if (start > 0) {
+      group("cashPanel", list.slice(0, start));
+      group("cashPanel", list.slice(start));
+    }
+  }
 }

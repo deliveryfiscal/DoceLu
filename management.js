@@ -6,6 +6,7 @@ export function execute(s, b, u) {
   if (b.op === "read")
     return {
       ...run(s, b, u),
+      ...(u?.role === "admin" && s.company ? { company: s.company } : {}),
       staff:
         u?.role === "admin"
           ? (s.staff || []).map(({ name, role, enabled }) => ({
