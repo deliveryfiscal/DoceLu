@@ -24,6 +24,7 @@ http
         css: "text/css",
         webp: "image/webp",
         zip: "application/zip",
+        mp3: "audio/mpeg",
         jpg: "image/jpeg",
       }[p.split(".").pop()],
     );

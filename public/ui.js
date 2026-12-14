@@ -376,7 +376,10 @@ async function refresh(force = false) {
         document.title = title;
       };
     if (admin && last != null) {
-      if (top > last || fresh > lastNew) beep("● Novo pedido · Doce Lu");
+      if (top > last || fresh > lastNew) {
+        playOrderSound();
+        document.title = "● Novo pedido · Doce Lu";
+      }
       if (ready > lastReady) beep("● Pronto para servir · Doce Lu");
     }
     last = Math.max(last ?? 0, top);
@@ -572,7 +575,7 @@ function draw() {
     btn("Sair", "api('logout').finally(()=>location.reload())") +
     (audio?.state === "running"
       ? ""
-      : btn("🔔 Ativar som dos alertas", "unlockAudio();draw()", "gold"));
+      : btn("🔔 Ativar som dos alertas", "testOrderSound()", "gold"));
   if (["Loja", "Favoritos", "PDV", "Produtos"].includes(page)) {
     let cats = [...new Set(s.products.map((p) => p.cat))];
     main.innerHTML +=
@@ -2958,7 +2961,48 @@ function unlockAudio() {
   try {
     audio ??= new AudioContext();
     audio.resume();
+    loadOrderSound();
   } catch {}
+}
+// Som de pedido novo (arquivo da loja). Carrega uma vez, depois que o
+// navegador libera o áudio; não sobrepõe se ainda estiver tocando.
+let orderSound,
+  orderSoundLoading,
+  orderSoundUntil = 0;
+function loadOrderSound() {
+  if (orderSound || orderSoundLoading || !audio) return;
+  orderSoundLoading = fetch("/novo-pedido.mp3")
+    .then((r) => r.arrayBuffer())
+    .then((b) => audio.decodeAudioData(b))
+    .then((buffer) => (orderSound = buffer))
+    .catch(() => {})
+    .finally(() => (orderSoundLoading = null));
+}
+// Ativar som: libera o áudio e toca o som de pedido novo uma vez.
+function testOrderSound() {
+  unlockAudio();
+  Promise.resolve(orderSoundLoading).then(() => {
+    orderSoundUntil = 0;
+    playOrderSound();
+    draw();
+  });
+}
+function playOrderSound() {
+  if (!audio) return;
+  if (!orderSound) {
+    loadOrderSound();
+    const o = audio.createOscillator();
+    o.connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + 0.38);
+    return;
+  }
+  if (audio.currentTime < orderSoundUntil) return;
+  const src = audio.createBufferSource();
+  src.buffer = orderSound;
+  src.connect(audio.destination);
+  src.start();
+  orderSoundUntil = audio.currentTime + orderSound.duration;
 }
 // Qualquer toque no painel libera o som dos alertas (exigência dos navegadores).
 if (admin) {
