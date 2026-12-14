@@ -350,7 +350,8 @@ export function run(s, b, user) {
       payment &&
         typeof payment === "object" &&
         !Array.isArray(payment) &&
-        Object.keys(payment).length &&
+        // Conta zerada por desconto pode ser recebida sem forma de pagamento.
+        (Object.keys(payment).length || o.total === 0) &&
         sum(Object.values(payment).map(num)) === o.total,
       "Confira a soma dos pagamentos",
     );
