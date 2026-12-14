@@ -159,7 +159,7 @@ function printerMenu() {
           "</p>"
         : "<p>Desativada</p>") +
       (!printerMode
-        ? '<p>No Windows, defina a impressora térmica como padrão. Baixe e extraia o arquivo. Abra <b>DoceLu.cmd</b> e entre no painel pelo atalho.</p><p><a download href="/DoceLu-Impressao.zip">Baixar atalho para Windows</a></p>'
+        ? '<p>No Windows, defina a impressora térmica como padrão. Extraia o ZIP e execute <b>DoceLu.cmd</b> uma vez. O painel abrirá ao entrar no Windows. Se a sessão expirar, entre novamente.</p><p><a download href="/DoceLu-Impressao.zip">Baixar atalho para Windows</a></p>'
         : "<p>Mantenha o painel aberto e conectado pelo atalho. O teste deve sair na térmica sem pedir confirmação.</p>" +
           btn("Imprimir teste", "testPrinter()", "", printing) +
           (manager && !p.here
@@ -938,6 +938,68 @@ function posQty(k, by) {
   if (!i.qty) cart.splice(k, 1);
   changed(k);
 }
+const isCash = (method) => method?.trim().toLowerCase() === "dinheiro";
+const cashPart = (pay) =>
+  Object.entries(pay || {}).reduce(
+    (sum, [m, x]) => sum + (isCash(m) ? x : 0),
+    0,
+  );
+function changeFields(prefix, choice = "", amount = "") {
+  return (
+    '<div id="' +
+    prefix +
+    'Cash" hidden><div class="posPair"><label>Precisa de troco?' +
+    pick(
+      prefix + "Need",
+      [
+        ["", "Selecione"],
+        ["no", "Não"],
+        ["yes", "Sim"],
+      ],
+      choice,
+    ) +
+    '</label><label id="' +
+    prefix +
+    'Amount" hidden>Troco para (R$)<input inputmode="decimal" id="' +
+    prefix +
+    'Tender" value="' +
+    esc(amount) +
+    '" placeholder="Ex. 50,00"></label></div><small role="status" id="' +
+    prefix +
+    'Result"></small></div>'
+  );
+}
+function changeInfo(prefix, cash) {
+  const select = $("#" + prefix + "Need"),
+    input = $("#" + prefix + "Tender");
+  const active = cash > 0;
+  $("#" + prefix + "Cash").hidden = !active;
+  if (!active) {
+    select.value = "";
+    input.value = "";
+  }
+  const yes = active && select.value === "yes";
+  $("#" + prefix + "Amount").hidden = !yes;
+  const tender = yes ? n(prefix + "Tender") : 0;
+  const valid =
+    !active ||
+    select.value === "no" ||
+    (yes &&
+      /^\d+([,.]\d{1,2})?$/.test(input.value.trim()) &&
+      tender > cash &&
+      tender < 1e9);
+  $("#" + prefix + "Result").textContent = !yes
+    ? ""
+    : valid
+      ? "Troco a devolver " + money(tender - cash)
+      : "Informe um valor maior que " + money(cash) + ".";
+  return { valid, changeFor: tender };
+}
+function changeDue(o) {
+  const cash = o.paid ? cashPart(o.pay) : o.total;
+  return o.changeFor > cash && cash > 0 ? o.changeFor - cash : 0;
+}
+
 function bag() {
   if (!admin) return basket();
   const delivery =
@@ -986,6 +1048,13 @@ function bag() {
           field("customer", "Nome (opcional)") +
           field("phone", "Telefone (opcional)") +
           (s.clients.length ? btn("Selecionar cliente", "choose()") : "") +
+          "<label>Forma de pagamento" +
+          pick("mobileMethod", [
+            ["", "Selecione"],
+            ...h.methods.map((m) => [m, m]),
+          ]) +
+          "</label>" +
+          changeFields("mobile") +
           '<h3 id="posTotal"></h3>' +
           btn("Lançar pedido", "submitOrder()", "gold")
         : "Sua sacola está vazia."),
@@ -1000,9 +1069,17 @@ function bag() {
     $("#phone").parentElement.firstChild.nodeValue = ship
       ? "Telefone"
       : "Telefone (opcional)";
-    $("#posTotal").textContent =
-      "Total " + money(sub() + (ship ? h.zones[v("area")] || 0 : 0));
+    const prior = v("table").startsWith("t")
+      ? tableOrder(h.tables[+v("table").slice(1)])
+      : null;
+    const total =
+      sub() + (ship ? h.zones[v("area")] || 0 : 0) + (prior?.total || 0);
+    $("#posTotal").textContent = "Total " + money(total);
+    const ch = changeInfo("mobile", isCash(v("mobileMethod")) ? total : 0);
+    d.querySelector('button[onclick="submitOrder()"]').disabled =
+      !v("mobileMethod") || !ch.valid;
   };
+  d.oninput = update;
   $("#table").onchange = $("#area").onchange = update;
   update();
 }
@@ -1057,19 +1134,30 @@ function posControls(panel) {
       "</label>" +
       input("streetPos", "Rua, número e complemento") +
       "</div>" +
-      '<div id="posPayment" hidden><label>Pagamento' +
+      '<div id="posPayment"><div class="posPair"><label>Forma de pagamento' +
       pick(
         "settle",
         [
-          ["", "Receber depois"],
+          ["", "Selecione"],
           ...h.methods.map((m) => ["pay:" + m, m]),
-          ["split", "Dividir pagamento"],
+          ...(canPay ? [["split", "Dividir pagamento"]] : []),
         ],
         posDraft.settle,
       ) +
-      '</label><div id="posSplit" hidden>' +
+      '</label><label id="timing">Recebimento' +
+      pick(
+        "collect",
+        [
+          ["later", "Receber depois"],
+          ["now", "Receber agora"],
+        ],
+        posDraft.collect,
+      ) +
+      "</label></div>" +
+      '<div id="posSplit" hidden>' +
       h.methods.map((m, j) => input("split" + j, m)).join("") +
       "</div>" +
+      changeFields("pos", posDraft.posNeed, posDraft.posTender) +
       '<details id="adjust" ' +
       (posDraft.adjust ? "open" : "") +
       '><summary>Desconto ou acréscimo</summary><div class="posPair">' +
@@ -1091,18 +1179,34 @@ function posControls(panel) {
       table = v("table").startsWith("mesa:");
     tableSel = table ? v("table").slice(5) : "";
     $("#deliveryFields").hidden = !delivery;
-    $("#posPayment").hidden = !canPay || table;
-    const paid = !$("#posPayment").hidden && v("settle");
+    const canCollect = canPay && !table;
+    const splitOption = $('#settle option[value="split"]');
+    if (splitOption) splitOption.disabled = !canCollect;
+    if (!canCollect && v("settle") === "split") $("#settle").value = "";
+    $("#timing").hidden = !canCollect || v("settle") === "split";
+    const paid =
+      canCollect &&
+      (v("collect") === "now" || v("settle") === "split") &&
+      v("settle");
+    const method = v("settle").slice(4);
     $("#posSplit").hidden = paid !== "split";
     $("#adjust").hidden = !paid;
     const fee = delivery ? h.zones[v("area")] || 0 : 0;
-    const total = sub() + fee + (paid ? n("posExtra") - n("posDiscount") : 0);
+    const total =
+      sub() +
+      fee +
+      (table ? tableOrder(tableSel)?.total || 0 : 0) +
+      (paid ? n("posExtra") - n("posDiscount") : 0);
     const valid =
       Number.isSafeInteger(total) &&
       total >= 0 &&
       (!paid || (n("posExtra") >= 0 && n("posDiscount") >= 0));
     const split = Object.fromEntries(
       h.methods.map((m, j) => [m, n("split" + j)]),
+    );
+    const change = changeInfo(
+      "pos",
+      paid === "split" ? cashPart(split) : isCash(method) ? total : 0,
     );
     const rest = total - Object.values(split).reduce((a, b) => a + b, 0);
     const invalidSplit =
@@ -1131,7 +1235,14 @@ function posControls(panel) {
         ? "Receber e lançar entrega"
         : "Confirmar recebimento"
       : "Lançar pedido";
-    button.disabled = !cart.length || !valid || !!invalidSplit;
+    if (!v("settle"))
+      $("#posHint").textContent = h.methods.length
+        ? "Selecione a forma de pagamento."
+        : "Cadastre uma forma de pagamento em Configurações.";
+    else if (!change.valid && !v("posNeed"))
+      $("#posHint").textContent = "Informe se precisa de troco.";
+    button.disabled =
+      !cart.length || !valid || !!invalidSplit || !change.valid || !v("settle");
     for (const el of fields.querySelectorAll("input,select"))
       posDraft[el.id] = el.value;
     posDraft.adjust = $("#adjust").open;
@@ -1141,11 +1252,21 @@ function posControls(panel) {
       paid,
       total,
       split,
-      valid: valid && !invalidSplit,
+      method,
+      changeFor: change.changeFor,
+      valid: !button.disabled,
     };
   };
   fields.oninput = (e) => {
-    if (e.target.id === "table") $("#settle").value = "";
+    if (e.target.id === "table") {
+      $("#collect").value = "later";
+      const existing = v("table").startsWith("mesa:")
+        ? tableOrder(v("table").slice(5))
+        : null;
+      $("#settle").value = existing?.method ? "pay:" + existing.method : "";
+      $("#posNeed").value = "";
+      $("#posTender").value = "";
+    }
     if (e.target.id === "phone") {
       const digits = v("phone").replace(/\D/g, "");
       const c =
@@ -1165,7 +1286,8 @@ function posControls(panel) {
 function submitPos() {
   if (busy || !cart.length) return;
   if ($(".posEditor")) return notice("Salve o item ou volte aos produtos.");
-  const { delivery, paid, total, split, valid } = $(".basketPanel").readSale();
+  const { delivery, paid, total, split, valid, method, changeFor } =
+    $(".basketPanel").readSale();
   if (!valid) return;
   const zone = v("area");
   if (
@@ -1184,6 +1306,8 @@ function submitPos() {
     name: v("customer"),
     phone: v("phone"),
     note: v("posNote"),
+    changeFor,
+    ...(paid ? {} : { posMethod: method }),
     table: tableSel,
     ...(delivery
       ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
@@ -1218,6 +1342,7 @@ function choose() {
   }
 }
 function submitOrder() {
+  if (!v("mobileMethod")) return alert("Selecione a forma de pagamento.");
   const ship = v("table") === "delivery",
     zone = v("area");
   if (
@@ -1233,6 +1358,8 @@ function submitOrder() {
     items: cart,
     name: v("customer"),
     phone: v("phone"),
+    posMethod: v("mobileMethod"),
+    changeFor: v("mobileNeed") === "yes" ? n("mobileTender") : 0,
     table: v("table").startsWith("t") ? h.tables[+v("table").slice(1)] : "",
     ...(ship
       ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
@@ -1569,7 +1696,12 @@ function card(o, mode) {
       : "<b>" +
         money(o.total) +
         (o.method ? " · " + esc(o.method) : "") +
-        (o.changeFor ? " · Troco para " + money(o.changeFor) : "") +
+        (changeDue(o)
+          ? " · Troco para " +
+            money(o.changeFor) +
+            " · Devolver " +
+            money(changeDue(o))
+          : "") +
         (o.paid
           ? " · Pago" +
             (o.pay
@@ -1710,7 +1842,11 @@ function slipHTML(o, k, state) {
         : row(
             live(o) ? "A RECEBER" : "Situação",
             live(o) ? o.method || "Em aberto" : o.status,
-          ) + (o.changeFor ? row("Troco para", amount(o.changeFor)) : "")) +
+          )) +
+      (changeDue(o)
+        ? row("Troco para", amount(o.changeFor)) +
+          row("Troco a devolver", amount(changeDue(o)))
+        : "") +
       "</div>";
   return (
     '<div class="thermal">' +
@@ -1798,17 +1934,24 @@ function pay(id) {
       field("discount", "Desconto (R$)", "0") +
       field("extra", "Acréscimo (R$)", "0") +
       "</details>" +
+      changeFields(
+        "bill",
+        o.changeFor ? "yes" : isCash(o.method) ? "no" : "",
+        o.changeFor ? reais(o.changeFor) : "",
+      ) +
       '<p id="paysum" role="status"></p>' +
       btn(
         "Confirmar recebimento",
         "act('pay',{id:" +
           id +
-          ",discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
+          ",changeFor:v('billNeed')==='yes'?n('billTender'):0,discount:n('discount'),extra:n('extra'),pay:values(h.methods)})",
         "gold",
       ),
   );
   d.oninput = paySum;
-  paySum();
+  const j = h.methods.indexOf(o.method);
+  if (j >= 0) fillPay(j);
+  else paySum();
 }
 const due = () => payBase + (n("extra") || 0) - (n("discount") || 0);
 function fillPay(j) {
@@ -1821,6 +1964,8 @@ function paySum() {
   if (!$("#paysum")) return;
   let got = Object.values(values(h.methods)).reduce((a, x) => a + (x || 0), 0),
     rest = due() - got;
+  const change = changeInfo("bill", cashPart(values(h.methods)));
+  d.querySelector("button.gold").disabled = !change.valid || rest !== 0;
   $("#paysum").innerHTML =
     "<b>Total " +
     money(due()) +
@@ -2935,7 +3080,8 @@ function arrangeOffice(tabs) {
     head.lastElementChild.insertAdjacentHTML(
       "afterbegin",
       '<a class="printerDownload" download="DoceLu-Impressao.zip" href="/DoceLu-Impressao.zip" title="Baixar DoceLu-Impressao.zip para Windows">' +
-        lineIcon("download") + "Baixar atalho de impressão</a>",
+        lineIcon("download") +
+        "Baixar atalho de impressão</a>",
     );
   }
   if (s.printer && (page === "Pedidos" || printerMode)) {

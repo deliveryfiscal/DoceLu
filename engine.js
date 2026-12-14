@@ -319,6 +319,27 @@ export function run(s, b, user) {
   };
   let total = (x) =>
     sum(x.items.map((i) => i.qty * i.price)) + x.fee + x.extra - x.discount;
+  function setChange(order, cashAmount) {
+    delete order.changeFor;
+    if (!b.changeFor) return;
+    check(
+      cashAmount > 0 && num(b.changeFor) > cashAmount,
+      "Confira o valor para troco.",
+    );
+    order.changeFor = b.changeFor;
+  }
+  function pendingPayment(order) {
+    if (b.posMethod === undefined) return;
+    check(
+      typeof b.posMethod === "string" && shop.methods.includes(b.posMethod),
+      "Confira a forma de pagamento.",
+    );
+    order.method = b.posMethod;
+    setChange(
+      order,
+      order.method.trim().toLowerCase() === "dinheiro" ? order.total : 0,
+    );
+  }
   function receive(payment) {
     o.discount = num(b.discount);
     o.extra = num(b.extra);
@@ -337,6 +358,16 @@ export function run(s, b, user) {
       check(shop.methods.includes(k) && !Object.hasOwn(Object.prototype, k));
       cash.expected[k] = (cash.expected[k] || 0) + v;
     }
+    const actual = Object.keys(payment).filter((k) => payment[k]);
+    o.method = actual.join(", ");
+    setChange(
+      o,
+      sum(
+        actual
+          .filter((k) => k.trim().toLowerCase() === "dinheiro")
+          .map((k) => payment[k]),
+      ),
+    );
     o.paid = at;
     o.pay = payment;
     cash.moves.push({ id: o.id, at, pay: o.pay });
@@ -643,6 +674,7 @@ export function run(s, b, user) {
           delete t.bill;
           t.items.push(...items);
           t.total = total(t);
+          pendingPayment(t);
           t.status = "Novo";
           out.id = t.id;
           o = t;
@@ -669,6 +701,8 @@ export function run(s, b, user) {
         history: [],
       };
       o.total = num(total(o));
+      if (!web && b.posPay == null && b.counterPayment == null)
+        pendingPayment(o);
       if (web) {
         check(
           b.expected === undefined || b.expected === o.total,
@@ -699,9 +733,6 @@ export function run(s, b, user) {
           "Total alterado. Confira o pedido.",
         );
         receive(b.posPay);
-        o.method = Object.keys(o.pay)
-          .filter((k) => o.pay[k])
-          .join(", ");
         if (!delivery) o.status = "Finalizado";
         o.history.push({ op: "pay", who, at, id: o.id });
       }
