@@ -470,7 +470,9 @@ function success(id, data) {
           "</p>" +
           btn("Copiar dados do Pix", "copyPix()") +
           "</div>"
-        : "<p>Pagamento na " +
+        : "<p>Pagamento " +
+          (norm(data.method) === "pix" ? "com Pix na maquininha, " : "") +
+          "na " +
           (data.type === "Entrega" ? "entrega" : "retirada") +
           ".</p>") +
       (h.estimate ? "<p>Tempo estimado: " + esc(h.estimate) + "</p>" : "") +
@@ -862,7 +864,7 @@ function coUpdate() {
         (pix && h.pixInstructions
           ? "Os dados do Pix aparecem logo após confirmar o pedido."
           : "Pague com " +
-            (pix ? "Pix" : esc(a.method.toLowerCase())) +
+            (pix ? "Pix na maquininha" : esc(a.method.toLowerCase())) +
             " na " +
             (a.type === "Entrega" ? "entrega" : "retirada") +
             ".") +
