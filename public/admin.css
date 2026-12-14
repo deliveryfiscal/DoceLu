@@ -1284,3 +1284,113 @@
     background: #ffbf50;
   }
 }
+
+@media screen {
+  .office[data-page="Pedidos"] .desk {
+    padding: 18px clamp(12px, 1.6vw, 28px);
+  }
+  .office[data-page="Pedidos"] .filters {
+    padding: 12px 15px;
+    margin-bottom: 16px;
+    gap: 10px;
+  }
+  .orderBoard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: clamp(10px, 1vw, 18px);
+  }
+  .lane-0 { --tint: #fff3dd; --edge: #edab38; --tone: #854207; --chip: #ffe1a8; }
+  .lane-1 { --tint: #eaf1ff; --edge: #5987e9; --tone: #254f9c; --chip: #d2e2ff; }
+  .lane-2 { --tint: #def5e9; --edge: #27a877; --tone: #096044; --chip: #b9ebd4; }
+  .lane {
+    background: var(--tint);
+    border-radius: 16px;
+    border-top: 4px solid var(--edge);
+    padding: clamp(8px, .8vw, 14px);
+    min-width: 0;
+    min-height: clamp(230px, 48vh, 560px);
+  }
+  .orderBoard .lane h3 {
+    color: var(--tone);
+    font-size: clamp(15px, 1.2vw, 19px);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 3px 3px 13px;
+  }
+  .lane h3 span {
+    margin-left: auto;
+    background: var(--chip);
+    border-radius: 18px;
+    padding: 3px 9px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .orderBoard .laneEmpty {
+    padding: 35px 8px;
+    text-align: center;
+    color: var(--tone);
+    font-size: 14px;
+    border-radius: 12px;
+    background: #ffffff70;
+    margin: 0;
+  }
+  .desk .lane article {
+    padding: clamp(10px, 1vw, 16px);
+    margin: 0 0 10px;
+    border: 1px solid #13241b12;
+    font-size: 14px;
+    box-shadow: 0 2px 5px #13241b0a;
+  }
+  .lane article > b:first-child { font-size: 16px; margin: 0 0 4px; }
+  .lane article > p { margin: 9px 0; }
+  .lane article > b:not(:first-child) { border-top: 1px solid var(--line); padding-top: 9px; }
+  .ticketActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .ticketActions button, .ticketActions summary {
+    font: 600 13px/1.3 system-ui;
+    min-height: 36px;
+    padding: 9px 8px;
+    margin: 0;
+  }
+  .ticketActions .advance {
+    width: 100%;
+    background: var(--tone);
+    border-color: var(--tone);
+    color: white;
+    min-height: 42px;
+    font-size: 14px;
+  }
+  .ticketActions .advance:hover { background: #102f28; }
+  .ticketActions .cancelTicket { color: #b12929; }
+  .desk .ticketActions details {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .ticketActions details[open] { width: 100%; }
+  .ticketActions details button { margin: 0 4px 4px 0; }
+  #closedOrders { margin-top: 16px; }
+  #closedOrders summary { margin: 0; padding: 4px; }
+  #closedOrders[open] summary { margin-bottom: 12px; }
+}
+@media screen and (max-width: 1199px) {
+  .office[data-page="Pedidos"] .filters:has(#filter) {
+    grid-template-columns: repeat(2,minmax(0,1fr)) minmax(0,1.12fr) minmax(0,.88fr) auto;
+    gap: 7px;
+    padding: 10px;
+  }
+  .office[data-page="Pedidos"] .filters:has(#filter) :is(label,button) {
+    grid-column: auto;
+  }
+  .office[data-page="Pedidos"] .filters :is(input,select,button) {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}

@@ -245,6 +245,7 @@ if (admin) {
 function draw() {
   if (!admin) return storefront();
   const desktop = innerWidth >= 768;
+  const expanded = [...main.querySelectorAll(".ticketActions details[open], #closedOrders[open]")].map(el => el.id);
   const railY = $(".rail")?.scrollTop || 0;
   const bagY = $(".basketLines")?.scrollTop || 0;
   if (desktop && !panelStyle) {
@@ -354,6 +355,10 @@ function draw() {
   } else panel();
   if (desktop) {
     arrangeOffice(tabs);
+    for (const id of expanded) {
+      const el = document.getElementById(id);
+      if (el) el.open = true;
+    }
     $(".rail").scrollTop = railY;
     if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
   } else main.insertAdjacentHTML("afterbegin", brand());
@@ -827,18 +832,13 @@ function panel() {
       past || ["Relatórios", "Auditoria"].includes(page) ? loadHistory() : s;
   if (!src) html += "<p>Carregando histórico…</p>";
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
-  if (page === "Pedidos")
-    html +=
-      merged(past ? src : s)
-        .reverse()
-        .filter(
-          (o) =>
-            (live(o) || period(o.at)) &&
-            norm(o.status).includes(norm(filter)) &&
-            norm(o.type).includes(norm(channel)),
-        )
-        .map(card)
-        .join("") || "<p>Nenhum pedido neste filtro.</p>";
+  if (page === "Pedidos") {
+    const orders = merged(past ? src : s).reverse().filter(o =>
+      (live(o) || period(o.at)) && (!filter || o.status === filter) &&
+      norm(o.type).includes(norm(channel)));
+    html += innerWidth >= 768 ? orderBoard(orders)
+      : orders.map(o => card(o)).join("") || "<p>Nenhum pedido neste filtro.</p>";
+  }
   if (page === "Mesas")
     html += h.tables.length
       ? "<p>Toque na mesa para lançar, servir, pedir a conta ou receber.</p>" +
@@ -943,7 +943,120 @@ function loadHistory() {
     });
   return null;
 }
-function card(o) {
+// A etapa visual agrupa situações, sem alterar os estados do caixa e da cozinha.
+const lanes = [
+  ["Em análise", "bell", ["Novo"], "Aguardando novos pedidos"],
+  ["Em produção", "clock", ["Aceito", "Em preparo"], "Nenhum pedido em produção"],
+  ["Pronto para entrega", "check", ["Pronto", "Saiu para entrega"], "Nenhum pedido pronto"],
+];
+function orderBoard(orders) {
+  const closed = orders.filter((o) => !live(o));
+  const stages = lanes
+    .map(([title, icon, statuses, empty], index) => {
+      if (filter && !statuses.includes(filter)) return "";
+      const queue = orders.filter((o) => statuses.includes(o.status)).reverse();
+      return (
+        '<div class="lane lane-' +
+        index +
+        '"><h3>' +
+        lineIcon(icon) +
+        title +
+        "<span>" +
+        queue.length +
+        "</span></h3>" +
+        (queue.map((o) => card(o, "board")).join("") ||
+          '<p class="laneEmpty">' + empty + "</p>") +
+        "</div>"
+      );
+    })
+    .join("");
+  const archive =
+    '<div class="tickets">' + closed.map((o) => card(o)).join("") + "</div>";
+  if (!stages)
+    return closed.length ? archive : "<p>Nenhum pedido neste filtro.</p>";
+  return (
+    '<div class="orderBoard">' +
+    stages +
+    "</div>" +
+    (closed.length
+      ? '<details id="closedOrders"><summary>Encerrados no período (' +
+        closed.length +
+        ")</summary>" +
+        archive +
+        "</details>"
+      : "")
+  );
+}
+function boardActions(o) {
+  const cook = s.role === "cozinha";
+  const next =
+    o.status === "Novo"
+      ? "Aceito"
+      : ["Aceito", "Em preparo"].includes(o.status)
+        ? "Pronto"
+        : o.status === "Pronto" && o.type === "Entrega"
+          ? "Saiu para entrega"
+          : o.paid
+            ? "Finalizado"
+            : "";
+  const move = (status, title, cls = "") =>
+    btn(title, "act('status',{id:" + o.id + ",status:'" + status + "'})", cls);
+  const receive = "pay(" + o.id + ")";
+  const primary = next
+    ? move(
+        next,
+        {
+          Aceito: "Aceitar pedido",
+          Pronto: "Pedido pronto",
+          "Saiu para entrega": "Saiu para entrega",
+          Finalizado: "Finalizar pedido",
+        }[next],
+        "advance",
+      )
+    : cook
+      ? "<small>Aguardando recebimento no caixa</small>"
+      : btn("Receber e finalizar", receive, "advance");
+  const more =
+    [
+      "Aceito",
+      "Em preparo",
+      "Pronto",
+      ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
+      ...(o.paid ? ["Finalizado"] : []),
+    ]
+      .filter((t) => t !== next && t !== o.status)
+      .map((t) => move(t, t))
+      .join("") +
+    (cook
+      ? ""
+      : btn("Histórico", "orderLog(" + o.id + ")") +
+        (o.paid
+          ? btn("Comprovante", "receipt(" + o.id + ",2)")
+          : (next
+              ? btn(
+                  o.table || o.status === "Pronto"
+                    ? "Receber e finalizar"
+                    : "Receber",
+                  receive,
+                )
+              : "") +
+            (o.table
+              ? btn("Transferir", "transfer(" + o.id + ")") +
+                btn("Pré-conta", "receipt(" + o.id + ",1)")
+              : "") +
+            btn("Cancelar", "cancelOrder(" + o.id + ")", "cancelTicket")));
+  return (
+    '<div class="ticketActions">' +
+    primary +
+    btn("Comanda", "receipt(" + o.id + ",0)") +
+    '<details id="actions-' +
+    o.id +
+    '"><summary>Mais ações</summary>' +
+    more +
+    "</details></div>"
+  );
+}
+function card(o, mode) {
   let id = o.id;
   return (
     '<article class="st-' +
@@ -992,6 +1105,13 @@ function card(o) {
     (s.role === "cozinha" && o.paid && live(o)
       ? "<b>Pago · finalize ao entregar</b>"
       : "") +
+    (mode === "board" ? boardActions(o) : orderActions(o)) +
+    "</article>"
+  );
+}
+function orderActions(o) {
+  const id = o.id;
+  return (
     btn("Comanda", "receipt(" + id + ",0)") +
     (s.role === "cozinha" ? "" : btn("Histórico", "orderLog(" + id + ")")) +
     (live(o)
@@ -1018,14 +1138,14 @@ function card(o) {
               btn("Receber e finalizar", "pay(" + id + ")", "gold"))
       : o.paid
         ? btn("Comprovante", "receipt(" + id + ",2)")
-        : "") +
-    "</article>"
+        : "")
   );
 }
 function receipt(id, k) {
   let o = order(id);
   show(
-    brand() + "<h2>" +
+    brand() +
+      "<h2>" +
       ["Preparo", "Pré-conta · em aberto", "Comprovante não fiscal"][k] +
       " #" +
       id +
@@ -2284,47 +2404,6 @@ function arrangeOffice(tabs) {
     const filters = [...body.children];
     const stop = filters.findIndex((el) => el.textContent === "Filtrar");
     if (stop >= 0) group("filters", filters.slice(0, stop + 1));
-  }
-  if (page === "Pedidos") {
-    const current = s.orders.filter(live);
-    const summary = block("metrics");
-    for (const [name, symbol, label] of [
-      ["", "Pedidos", "Em aberto"],
-      ["Novo", "bell", "Novos"],
-      ["Em preparo", "clock", "Em preparo"],
-      ["Pronto", "check", "Prontos"],
-    ]) {
-      const count = current.filter((o) => !name || o.status === name).length;
-      const tile = block(
-        "metric",
-        lineIcon(symbol) +
-          "<div><small>" +
-          label +
-          "</small><strong>" +
-          count +
-          "</strong></div>",
-      );
-      summary.append(tile);
-    }
-    summary.setAttribute("aria-label", "Fila atual, independente dos filtros");
-    summary.title =
-      "Pedidos em andamento, independentemente do período e dos filtros";
-    body.prepend(summary);
-    const cards = [...body.querySelectorAll(":scope > article")];
-    group("tickets", cards);
-    const empty = [...body.children].find(
-      (el) => el.textContent === "Nenhum pedido neste filtro.",
-    );
-    if (empty) {
-      empty.className = "emptyOrders";
-      empty.innerHTML =
-        lineIcon("Pedidos") +
-        "<strong>Nenhum pedido neste filtro</strong><span>" +
-        (filter || channel
-          ? "Altere os filtros para consultar outros pedidos."
-          : "Os novos pedidos aparecerão aqui automaticamente.") +
-        "</span>";
-    }
   }
   if (page === "PDV" || page === "Produtos") {
     const search = $("#search").parentElement;
