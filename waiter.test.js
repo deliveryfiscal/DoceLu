@@ -42,7 +42,7 @@ test("garçom lança rodadas; cozinha vê só o novo; garçom serve e recebe", (
   run(s, { op: "served", key: uuid(), id }, g);
   // Segunda rodada: só ela volta para a cozinha.
   launch(s, g, "Mesa 1", [item(s, 29)]);
-  assert.equal(o.status, "Novo");
+  assert.equal(o.status, "Aceito");
   assert.deepEqual(
     o.items.map((i) => [i.round, i.st]),
     [
@@ -110,7 +110,7 @@ test("garçom não cancela pedido nem item já na cozinha; caixa pode", () => {
   assert.equal(p.stock, 5);
   assert.equal(o.items.length, 1);
   assert.match(s.log.at(-1).reason, /Cliente desistiu TESTE · 2 × /);
-  run(s, { op: "status", key: uuid(), id, status: "Aceito" }, k);
+  run(s, { op: "status", key: uuid(), id, status: "Em preparo" }, k);
   assert.throws(
     () =>
       run(

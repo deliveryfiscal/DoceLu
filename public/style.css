@@ -696,3 +696,33 @@ dialog .thermal .customLogo {
     align-items: start;
   }
 }
+
+/* Som dos alertas */
+.soundBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid var(--line, #e6e1d6);
+  border-radius: 14px;
+}
+.soundBar span {
+  font-weight: 600;
+  margin-right: auto;
+}
+.soundBar button {
+  margin: 0;
+  min-width: 44px;
+}
+.soundBar input[type="range"] {
+  flex: 1 1 140px;
+  max-width: 260px;
+  accent-color: #0e4a37;
+}
+.soundBar b {
+  min-width: 44px;
+  text-align: right;
+}

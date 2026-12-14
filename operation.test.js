@@ -157,7 +157,7 @@ test("PDV divide o recebimento sem duplicar o caixa e mantém a entrega na produ
   const first = call(sale);
   assert.deepEqual(call(sale), first);
   assert.equal(state.cash[0].moves.length, 1);
-  assert.equal(state.orders[0].status, "Novo");
+  assert.equal(state.orders[0].status, "Aceito");
   assert.equal(state.orders[0].total, expected);
   assert.equal(state.cash[0].expected.Dinheiro, expected - 100);
   assert.equal(state.cash[0].expected.Pix, 100);

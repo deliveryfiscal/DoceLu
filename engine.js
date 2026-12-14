@@ -758,7 +758,7 @@ export function run(s, b, user) {
           t.items.push(...items);
           t.total = total(t);
           pendingPayment(t);
-          t.status = "Novo";
+          t.status = shop.autoAccept !== false ? "Aceito" : "Novo";
           out.id = t.id;
           o = t;
           break;
@@ -780,7 +780,8 @@ export function run(s, b, user) {
         fee,
         extra: 0,
         discount: 0,
-        status: web && shop.autoAccept ? "Aceito" : "Novo",
+        // Aceite automático (site, PDV e mesa) vale por padrão; a loja pode desligar.
+        status: shop.autoAccept !== false ? "Aceito" : "Novo",
         history: [],
       };
       o.total = num(total(o));
@@ -1000,7 +1001,9 @@ export function run(s, b, user) {
       check(i && i.name === b.name, "Dados atualizados. Reabra a operação.");
       check(b.reason, "Informe o motivo");
       check(
-        cashier || (i.st === "Novo" && o.status === "Novo"),
+        // Com aceite automático o pedido já nasce "Aceito": o garçom ainda
+        // cancela enquanto a cozinha não começou o preparo.
+        cashier || (i.st === "Novo" && ["Novo", "Aceito"].includes(o.status)),
         "Item já está na cozinha. Peça ao caixa ou à gerência.",
       );
       o.items.splice(k, 1);

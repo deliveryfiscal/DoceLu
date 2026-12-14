@@ -129,7 +129,8 @@ test("cozinha vê a mesa e acompanha pedido pago no balcão", () => {
   let { id } = call(x, "order", { items: [{ id: 1, qty: 1, price: 2000 }] });
   call(x, "pay", { id, discount: 0, extra: 0, pay: { Pix: 2000 } });
   let o = x.orders.find((o) => o.id === id);
-  assert.equal(o.status, "Novo");
+  // Aceite automático: já nasce aceito.
+  assert.equal(o.status, "Aceito");
   call(x, "status", { id, status: "Em preparo" }, cook);
   call(x, "status", { id, status: "Pronto" }, cook);
   // Cancelar exige motivo.

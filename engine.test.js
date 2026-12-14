@@ -119,7 +119,8 @@ test("histórico exige chave do pedido e omite telefone", () => {
     0,
   );
   let a = run(x, { op: "track", tokens: [key] }, null).orders[0];
-  assert.equal(a.status, "Novo");
+  // Aceite automático é o padrão.
+  assert.equal(a.status, "Aceito");
   assert.equal(a.phone, undefined);
 });
 test("entrega, complemento obrigatório, taxa, troco e resposta perdida", () => {

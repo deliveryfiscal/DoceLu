@@ -185,3 +185,27 @@ test("Crediário: só no PDV com cliente, fica a receber e é quitado depois", (
   const h = call("history", { phone: "11988881234" });
   assert.equal(h.orders.length, 2);
 });
+
+test("Pedido do site é aceito automaticamente, salvo se a loja desligar", () => {
+  const { state, items } = store();
+  Object.assign(state.shop, { open: true, pickup: true });
+  const site = () =>
+    run(
+      state,
+      {
+        op: "order",
+        key: crypto.randomUUID(),
+        name: "TESTE VENDRA — NÃO PRODUZIR",
+        phone: "11900000000",
+        type: "Retirada",
+        method: "Pix",
+        items,
+      },
+      null,
+    );
+  site();
+  assert.equal(state.orders.at(-1).status, "Aceito");
+  state.shop.autoAccept = false;
+  site();
+  assert.equal(state.orders.at(-1).status, "Novo");
+});

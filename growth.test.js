@@ -160,7 +160,7 @@ function busy(days, perDay) {
 test("histórico: arquiva encerrados antigos sem perder números, rastreio nem andamento", () => {
   let s = busy(6, 10),
     before = s.orders.length,
-    liveOld = s.orders.filter((o) => o.status === "Novo"),
+    liveOld = s.orders.filter((o) => ["Novo", "Aceito"].includes(o.status)),
     next = nextId(s),
     a = compact(s);
   assert.ok(a.orders.length > 0);

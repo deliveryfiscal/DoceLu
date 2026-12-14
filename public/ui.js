@@ -369,7 +369,7 @@ async function refresh(force = false) {
       beep = (title) => {
         if (audio) {
           let o = audio.createOscillator();
-          o.connect(audio.destination);
+          o.connect(soundOut());
           o.start();
           o.stop(audio.currentTime + 0.38);
         }
@@ -1904,6 +1904,7 @@ function panel() {
       past || ["Relatórios", "Auditoria"].includes(page) ? loadHistory() : s;
   if (!src) html += "<p>Carregando histórico…</p>";
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
+  if (page === "Pedidos" && s.role !== "garcom") html += soundBar();
   if (page === "Pedidos") {
     const orders = merged(past ? src : s)
       .reverse()
@@ -3198,7 +3199,7 @@ function mesa(j) {
             (i.round ? "Rodada " + i.round + " · " : "") +
             esc(i.st || "") +
             "</small>" +
-            (staff || (i.st === "Novo" && o.status === "Novo")
+            (staff || (i.st === "Novo" && ["Novo", "Aceito"].includes(o.status))
               ? btn("Cancelar item", "voidItem(" + id + "," + k + ")")
               : ""),
         )
@@ -3273,7 +3274,7 @@ function settings() {
       '<label><input type=checkbox id="' +
       k +
       '" ' +
-      (h[k] ? "checked" : "") +
+      ((k === "autoAccept" ? h[k] !== false : h[k]) ? "checked" : "") +
       ">" +
       esc(t) +
       "</label>";
@@ -3292,7 +3293,7 @@ function settings() {
     check("schedule", "Aceitar pedidos agendados") +
     check(
       "autoAccept",
-      "Aceitar pedidos do site automaticamente (vão direto para a cozinha)",
+      "Aceitar pedidos do site automaticamente (vão direto para a produção)",
     ) +
     '<label>Bairros e taxas (um por linha: Centro = 5,00)<textarea id="zones" rows="3">' +
     esc(
@@ -3443,6 +3444,39 @@ function loadOrderSound() {
     .catch(() => {})
     .finally(() => (orderSoundLoading = null));
 }
+// Volume dos alertas (0% a 200%), guardado neste aparelho.
+let volume = Math.min(2, Math.max(0, Number(localStorage.alertVolume ?? 1))),
+  gainNode;
+function soundOut() {
+  if (!gainNode) {
+    gainNode = audio.createGain();
+    gainNode.connect(audio.destination);
+  }
+  gainNode.gain.value = volume;
+  return gainNode;
+}
+function setVolume(x) {
+  volume = Math.min(2, Math.max(0, Number(x) / 100));
+  localStorage.alertVolume = volume;
+  if (gainNode) gainNode.gain.value = volume;
+  if ($("#volLabel"))
+    $("#volLabel").textContent = Math.round(volume * 100) + "%";
+  if ($("#vol")) $("#vol").value = Math.round(volume * 100);
+}
+function soundBar() {
+  return (
+    '<div class="soundBar"><span>🔔 Som de pedido novo</span>' +
+    btn("▶ Testar som", "testOrderSound()") +
+    btn("−", "setVolume(volume*100-10)", "", false) +
+    '<input type="range" id="vol" aria-label="Volume" min="0" max="200" step="10" value="' +
+    Math.round(volume * 100) +
+    '" oninput="setVolume(this.value)" onchange="this.blur()">' +
+    btn("+", "setVolume(volume*100+10)") +
+    '<b id="volLabel">' +
+    Math.round(volume * 100) +
+    "%</b></div>"
+  );
+}
 // Ativar som: libera o áudio e toca o som de pedido novo uma vez.
 function testOrderSound() {
   unlockAudio();
@@ -3457,7 +3491,7 @@ function playOrderSound() {
   if (!orderSound) {
     loadOrderSound();
     const o = audio.createOscillator();
-    o.connect(audio.destination);
+    o.connect(soundOut());
     o.start();
     o.stop(audio.currentTime + 0.38);
     return;
@@ -3465,7 +3499,7 @@ function playOrderSound() {
   if (audio.currentTime < orderSoundUntil) return;
   const src = audio.createBufferSource();
   src.buffer = orderSound;
-  src.connect(audio.destination);
+  src.connect(soundOut());
   src.start();
   orderSoundUntil = audio.currentTime + orderSound.duration;
 }
@@ -3475,7 +3509,8 @@ if (admin) {
   main.addEventListener("input", (e) => {
     // Busca e filtros não contam: só formulários de cadastro e caixa.
     if (e.target.closest(".posFields,.posEditor")) return;
-    if (!e.target.matches("#search,#filter,#channel,#start,#end")) dirty = true;
+    if (!e.target.matches("#search,#filter,#channel,#start,#end,#vol"))
+      dirty = true;
   });
 }
 const when = (t) =>
