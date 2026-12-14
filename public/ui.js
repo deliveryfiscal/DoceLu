@@ -149,6 +149,7 @@ async function refresh(force = false) {
       (d.open ||
         document.activeElement.matches("input,textarea,select") ||
         (admin && dirty && s?.role) ||
+        $(".posEditor") ||
         a.rev === s?.rev)
     )
       return;
@@ -183,7 +184,22 @@ async function act(op, data) {
       token = key();
       save();
       page = admin ? (data.table ? "Mesas" : "Pedidos") : "Loja";
-      if (!admin) success(r.id, data);
+      if (admin) {
+        posDraft = {};
+        tableSel = "";
+        dirty = false;
+      }
+      if (admin && innerWidth >= 768) {
+        lastSale = r.id;
+        page = "PDV";
+        q = cat = filter = channel = "";
+        date = end = day(Date.now());
+        notice(
+          data.posPay
+            ? "Venda #" + r.id + " recebida · " + money(data.expected)
+            : "Pedido #" + r.id + " lançado",
+        );
+      } else if (!admin) success(r.id, data);
       else if (data.table) {
         tableSel = "";
         notice(data.table + ": enviado para a cozinha");
@@ -245,8 +261,14 @@ if (admin) {
 function draw() {
   if (!admin) return storefront();
   const desktop = innerWidth >= 768;
-  const expanded = [...main.querySelectorAll(".ticketActions details[open], #closedOrders[open]")].map(el => el.id);
+  const expanded = [
+    ...main.querySelectorAll(
+      ".ticketActions details[open], #closedOrders[open]",
+    ),
+  ].map((el) => el.id);
   const railY = $(".rail")?.scrollTop || 0;
+  const listY = $("#list")?.scrollTop || 0,
+    catsY = $("main aside")?.scrollTop || 0;
   const bagY = $(".basketLines")?.scrollTop || 0;
   if (desktop && !panelStyle) {
     panelStyle = document.createElement("link");
@@ -323,7 +345,7 @@ function draw() {
       "</aside><h2>" +
       (page === "Loja" ? "Nossas Delícias" : page) +
       "</h2>" +
-      (page === "PDV" && tableSel
+      (page === "PDV" && tableSel && innerWidth < 768
         ? '<p class="tablebar">Lançando para <b>' +
           esc(tableSel) +
           "</b>" +
@@ -350,6 +372,7 @@ function draw() {
     $("#search").oninput = () => {
       q = v("search");
       list();
+      $("#list").scrollTop = 0;
     };
     list();
   } else panel();
@@ -360,6 +383,8 @@ function draw() {
       if (el) el.open = true;
     }
     $(".rail").scrollTop = railY;
+    if ($("#list")) $("#list").scrollTop = listY;
+    if ($("main aside")) $("main aside").scrollTop = catsY;
     if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
   } else main.insertAdjacentHTML("afterbegin", brand());
   if (page === "Produtos" && s.role === "admin") {
@@ -378,6 +403,7 @@ function draw() {
 function category(i) {
   cat = [...new Set(s.products.map((p) => p.cat))][i - 1] || "";
   list();
+  $("#list").scrollTop = 0;
   document
     .querySelectorAll("aside button")
     .forEach((b, j) => b.classList.toggle("on", i === j));
@@ -470,10 +496,23 @@ function list() {
 const prod = (id) => s.products.find((p) => p.id === id),
   sub = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
 function detail(id, k = -1) {
+  const inline = admin && page === "PDV" && !!$(".posBrowse");
+  const display = inline
+    ? (html) => {
+        const browse = $(".posBrowse");
+        browse.querySelector(".posEditor")?.remove();
+        browse.append(
+          block(
+            "posEditor",
+            btn("Voltar aos produtos", "this.parentElement.remove()") + html,
+          ),
+        );
+      }
+    : show;
   let p = prod(id),
     i = cart[k];
-  show(
-    pic(p) +
+  display(
+    (inline ? "" : pic(p)) +
       "<h2>" +
       esc(admin ? p.name : tidy(p.name)) +
       "</h2>" +
@@ -481,10 +520,12 @@ function detail(id, k = -1) {
       "<b>" +
       money(p.price) +
       "</b>" +
-      btn(
-        fav.includes(id) ? "♥ Remover favorito" : "♡ Favoritar",
-        "favorite(" + id + "," + k + ")",
-      ) +
+      (inline
+        ? ""
+        : btn(
+            fav.includes(id) ? "♥ Remover favorito" : "♡ Favoritar",
+            "favorite(" + id + "," + k + ")",
+          )) +
       p.groups
         .map(
           (g, j) =>
@@ -707,25 +748,197 @@ function bag() {
   $("#table").onchange = $("#area").onchange = update;
   update();
 }
-function counterSale() {
-  if (!cart.length || tableSel) return;
-  if (!s.cash.some((c) => c.who === s.who && !c.closed)) {
-    show(
-      "<h2>Abra seu caixa</h2><p>A sacola ficará salva.</p>" +
-        btn("Ir para caixa", "d.close();go('Caixa')", "gold"),
-    );
-    return;
-  }
-  show(
-    "<h2>Venda de balcão</h2><p>Para itens entregues na hora, sem envio à cozinha.</p>" +
-      cart.map(line).join("") +
-      "<h3>Total " +
-      money(sub()) +
-      "</h3><label>Pagamento" +
-      sel("counterMethod", h.methods) +
-      "</label><p>Confirme só depois de receber o valor.</p>" +
-      btn("Confirmar recebimento", "submitOrder(true)", "gold"),
+let posDraft = {},
+  lastSale = 0;
+function posControls(panel) {
+  const cashier = ["admin", "gerente", "caixa"].includes(s.role);
+  const canPay =
+    cashier &&
+    h.methods.length &&
+    s.cash.some((c) => c.who === s.who && !c.closed);
+  const ship = cashier && h.delivery && Object.keys(h.zones).length;
+  const input = (id, title, type) => field(id, title, posDraft[id] || "", type);
+  const fields = block(
+    "posFields",
+    '<div class="posPair"><label>Atendimento' +
+      pick(
+        "table",
+        [
+          ["", "Balcão"],
+          ...(ship ? [["delivery", "Entrega"]] : []),
+          ...h.tables.map((t) => ["mesa:" + t, t]),
+        ],
+        tableSel ? "mesa:" + tableSel : posDraft.table,
+      ) +
+      "</label>" +
+      '<label>Telefone<input type="tel" id="phone" list="posClients" placeholder="Buscar cliente" value="' +
+      esc(posDraft.phone) +
+      '"></label></div>' +
+      '<datalist id="posClients">' +
+      s.clients
+        .filter((c) => c.phone)
+        .map(
+          (c) =>
+            '<option value="' + esc(c.phone) + '">' + esc(c.name) + "</option>",
+        )
+        .join("") +
+      "</datalist>" +
+      '<div class="posPair">' +
+      input("customer", "Nome") +
+      input("posNote", "Observação") +
+      "</div>" +
+      '<div id="deliveryFields" hidden><label>Bairro' +
+      pick(
+        "area",
+        [
+          ["", "Selecione"],
+          ...Object.entries(h.zones).map(([n, v]) => [n, n + " · " + money(v)]),
+        ],
+        posDraft.area,
+      ) +
+      "</label>" +
+      input("streetPos", "Rua, número e complemento") +
+      "</div>" +
+      '<div id="posPayment" hidden><label>Pagamento' +
+      pick(
+        "settle",
+        [
+          ["", "Receber depois"],
+          ...h.methods.map((m) => ["pay:" + m, m]),
+          ["split", "Dividir pagamento"],
+        ],
+        posDraft.settle,
+      ) +
+      '</label><div id="posSplit" hidden>' +
+      h.methods.map((m, j) => input("split" + j, m)).join("") +
+      "</div>" +
+      '<details id="adjust" ' +
+      (posDraft.adjust ? "open" : "") +
+      '><summary>Desconto ou acréscimo</summary><div class="posPair">' +
+      input("posDiscount", "Desconto (R$)") +
+      input("posExtra", "Acréscimo (R$)") +
+      "</div></details></div>" +
+      (cashier && !canPay
+        ? "<small>Caixa fechado ou sem forma de pagamento. Pedido a receber.</small>"
+        : ""),
   );
+  const foot = block(
+    "posFooter",
+    '<div id="posTotal"></div><small id="posHint"></small>' +
+      btn("Lançar pedido", "submitPos()", "gold"),
+  );
+  panel.append(fields, foot);
+  const update = () => {
+    const delivery = v("table") === "delivery",
+      table = v("table").startsWith("mesa:");
+    tableSel = table ? v("table").slice(5) : "";
+    $("#deliveryFields").hidden = !delivery;
+    $("#posPayment").hidden = !canPay || table;
+    const paid = !$("#posPayment").hidden && v("settle");
+    $("#posSplit").hidden = paid !== "split";
+    $("#adjust").hidden = !paid;
+    const fee = delivery ? h.zones[v("area")] || 0 : 0;
+    const total = sub() + fee + (paid ? n("posExtra") - n("posDiscount") : 0);
+    const valid =
+      Number.isSafeInteger(total) &&
+      total >= 0 &&
+      (!paid || (n("posExtra") >= 0 && n("posDiscount") >= 0));
+    const split = Object.fromEntries(
+      h.methods.map((m, j) => [m, n("split" + j)]),
+    );
+    const rest = total - Object.values(split).reduce((a, b) => a + b, 0);
+    const invalidSplit =
+      paid === "split" &&
+      (rest !== 0 || Object.values(split).some((x) => !(x >= 0)));
+    $("#posTotal").textContent = "Total " + (valid ? money(total) : "—");
+    $("#posHint").textContent = !valid
+      ? "Confira os valores."
+      : invalidSplit
+        ? rest > 0
+          ? "Falta " + money(rest)
+          : "Confira a divisão do pagamento."
+        : table
+          ? "Adicionar à conta de " + tableSel
+          : delivery && !v("area")
+            ? "Escolha o bairro para calcular a taxa."
+            : (fee ? "Entrega " + money(fee) + " incluída. " : "") +
+              (paid
+                ? delivery
+                  ? "Enviar à cozinha após receber."
+                  : "Venda imediata, sem passar pela cozinha."
+                : "Enviar à cozinha com pagamento pendente.");
+    const button = foot.querySelector("button");
+    button.textContent = paid
+      ? delivery
+        ? "Receber e lançar entrega"
+        : "Confirmar recebimento"
+      : "Lançar pedido";
+    button.disabled = !cart.length || !valid || !!invalidSplit;
+    for (const el of fields.querySelectorAll("input,select"))
+      posDraft[el.id] = el.value;
+    posDraft.adjust = $("#adjust").open;
+    return {
+      delivery,
+      table,
+      paid,
+      total,
+      split,
+      valid: valid && !invalidSplit,
+    };
+  };
+  fields.oninput = (e) => {
+    if(e.target.id === "table") $("#settle").value = "";
+    if (e.target.id === "phone") {
+      const digits = v("phone").replace(/\D/g, "");
+      const c =
+        digits.length >= 10 &&
+        s.clients.find((x) => x.phone?.replace(/\D/g, "") === digits);
+      if (c) $("#customer").value = c.name;
+    }
+    update();
+  };
+  fields.onchange = update;
+  $("#adjust").ontoggle = () => {
+    if (fields.isConnected) posDraft.adjust = $("#adjust").open;
+  };
+  panel.readSale = update;
+  update();
+}
+function submitPos() {
+  if (busy || !cart.length) return;
+  if ($(".posEditor")) return notice("Salve o item ou volte aos produtos.");
+  const { delivery, paid, total, split, valid } = $(".basketPanel").readSale();
+  if (!valid) return;
+  const zone = v("area");
+  if (
+    delivery &&
+    (!zone ||
+      !v("streetPos") ||
+      !v("customer") ||
+      v("phone").replace(/\D/g, "").length < 10)
+  )
+    return alert("Confira bairro, endereço, nome e telefone.");
+  const desk = $(".office .desk");
+  desk.inert = true;
+  act("order", {
+    key: token,
+    items: cart,
+    name: v("customer"),
+    phone: v("phone"),
+    note: v("posNote"),
+    table: tableSel,
+    ...(delivery
+      ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
+      : {}),
+    ...(paid
+      ? {
+          posPay: paid === "split" ? split : { [paid.slice(4)]: total },
+          expected: total,
+          discount: n("posDiscount"),
+          extra: n("posExtra"),
+        }
+      : {}),
+  }).finally(() => { desk.inert = false; });
 }
 function choose() {
   let t = (prompt("Telefone ou nome do cliente") || "").trim(),
@@ -744,17 +957,7 @@ function choose() {
     $("#phone").value = c.phone;
   }
 }
-function submitOrder(fast = false) {
-  if (fast)
-    return act("order", {
-      key: token,
-      items: cart,
-      counterPayment: v("counterMethod"),
-      expected: sub(),
-      table: "",
-      name: "",
-      phone: "",
-    });
+function submitOrder() {
   const ship = v("table") === "delivery",
     zone = v("area");
   if (
@@ -833,11 +1036,19 @@ function panel() {
   if (!src) html += "<p>Carregando histórico…</p>";
   else if (src.error) html += '<p role="alert">' + esc(src.error) + "</p>";
   if (page === "Pedidos") {
-    const orders = merged(past ? src : s).reverse().filter(o =>
-      (live(o) || period(o.at)) && (!filter || o.status === filter) &&
-      norm(o.type).includes(norm(channel)));
-    html += innerWidth >= 768 ? orderBoard(orders)
-      : orders.map(o => card(o)).join("") || "<p>Nenhum pedido neste filtro.</p>";
+    const orders = merged(past ? src : s)
+      .reverse()
+      .filter(
+        (o) =>
+          (live(o) || period(o.at)) &&
+          (!filter || o.status === filter) &&
+          norm(o.type).includes(norm(channel)),
+      );
+    html +=
+      innerWidth >= 768
+        ? orderBoard(orders)
+        : orders.map((o) => card(o)).join("") ||
+          "<p>Nenhum pedido neste filtro.</p>";
   }
   if (page === "Mesas")
     html += h.tables.length
@@ -946,8 +1157,18 @@ function loadHistory() {
 // A etapa visual agrupa situações, sem alterar os estados do caixa e da cozinha.
 const lanes = [
   ["Em análise", "bell", ["Novo"], "Aguardando novos pedidos"],
-  ["Em produção", "clock", ["Aceito", "Em preparo"], "Nenhum pedido em produção"],
-  ["Pronto para entrega", "check", ["Pronto", "Saiu para entrega"], "Nenhum pedido pronto"],
+  [
+    "Em produção",
+    "clock",
+    ["Aceito", "Em preparo"],
+    "Nenhum pedido em produção",
+  ],
+  [
+    "Pronto para entrega",
+    "check",
+    ["Pronto", "Saiu para entrega"],
+    "Nenhum pedido pronto",
+  ],
 ];
 function orderBoard(orders) {
   const closed = orders.filter((o) => !live(o));
@@ -1142,47 +1363,115 @@ function orderActions(o) {
   );
 }
 function receipt(id, k) {
-  let o = order(id);
+  const o = order(id);
+  if (!o) return notice("Pedido indisponível");
+  const company = s.company || s.receiptCompany || {};
+  const preparation = s.role === "cozinha" || k === 3;
+  const amount = (x) =>
+    (x / 100).toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  const row = (a, b) =>
+    '<div class="slipRow"><span>' +
+    esc(a) +
+    "</span><span>" +
+    esc(b) +
+    "</span></div>";
+  const stamp = new Date(o.paid || o.at).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "medium",
+  });
+  const label = preparation
+    ? "PREPARO"
+    : ["Cancelado", "Transferido"].includes(o.status)
+      ? o.status.toUpperCase()
+      : k === 1
+        ? "PRÉ-CONTA"
+        : "VENDA";
+  const contact = [
+    company.tradeName || h.name,
+    company.cnpj && "CNPJ: " + company.cnpj,
+    h.address,
+    h.phone,
+  ]
+    .filter(Boolean)
+    .map(esc)
+    .join("<br>");
+  const lines = preparation
+    ? items(o, true)
+    : o.items
+        .map(
+          (i) =>
+            '<div class="slipItem"><strong>' +
+            esc(i.name) +
+            "</strong>" +
+            [i.extras.join(", "), i.note]
+              .filter(Boolean)
+              .map((x) => "<div>" + esc(x) + "</div>")
+              .join("") +
+            row(
+              "",
+              i.qty +
+                " UN × " +
+                amount(i.price) +
+                "   " +
+                amount(i.qty * i.price),
+            ) +
+            "</div>",
+        )
+        .join("");
+  const payments = Object.entries(o.pay || {}).filter(([, v]) => v);
+  const total = preparation
+    ? ""
+    : '<div class="slipTotals">' +
+      (o.fee ? row("Entrega", amount(o.fee)) : "") +
+      (o.discount ? row("Desconto", "−" + amount(o.discount)) : "") +
+      (o.extra ? row("Acréscimo", amount(o.extra)) : "") +
+      "<strong>" +
+      row("TOTAL R$", amount(o.total)) +
+      "</strong>" +
+      (o.paid
+        ? row("Forma de pagamento", "Valor pago") +
+          payments.map(([m, v]) => row(m, amount(v))).join("")
+        : row(
+            live(o) ? "A RECEBER" : "Situação",
+            live(o) ? o.method || "Em aberto" : o.status,
+          ) + (o.changeFor ? row("Troco para", amount(o.changeFor)) : "")) +
+      "</div>";
   show(
-    brand() +
-      "<h2>" +
-      ["Preparo", "Pré-conta · em aberto", "Comprovante não fiscal"][k] +
-      " #" +
-      id +
-      "</h2>" +
-      "<p>" +
-      esc(
-        [
-          h.name,
-          o.table || o.type,
-          o.name !== o.table && o.name !== o.type && o.name,
-          o.phone,
-          o.address,
-          o.when && "Agendado para " + when(o.when),
-          when(o.at),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      ) +
-      "</p>" +
-      (o.note ? "<p><b>Obs.: " + esc(o.note) + "</b></p>" : "") +
-      (k ? o.items.map(line).join("") : items(o, true)) +
-      (k
-        ? "Entrega " +
-          money(o.fee) +
-          " • Desconto " +
-          money(o.discount) +
-          " • Acréscimo " +
-          money(o.extra) +
-          "<b>Total " +
-          money(o.total) +
-          "</b>" +
-          Object.entries(o.pay || {})
-            .filter(([, x]) => x)
-            .map(([m, x]) => esc(m) + " " + money(x))
-            .join("<br>")
-        : "") +
-      printBtn,
+    '<div class="thermal">' +
+      brand() +
+      contact +
+      "<br><strong>NÃO É DOCUMENTO FISCAL</strong>" +
+      '<div class="slipTitle">' +
+      label +
+      " " +
+      String(id).padStart(5, "0") +
+      "</div>" +
+      [
+        o.table || o.type,
+        o.name !== o.type && o.name !== o.table && o.name,
+        o.phone,
+        o.address,
+        o.when && "Agendado para " + when(o.when),
+        o.note && "Obs.: " + o.note,
+      ]
+        .filter(Boolean)
+        .map(esc)
+        .join("<br>") +
+      '<div class="slipBody">' +
+      (preparation ? "" : row("Descrição", "Qtd UN × Unit.   Total")) +
+      lines +
+      total +
+      '</div><div class="slipEnd">NÃO É DOCUMENTO FISCAL<br>Data/Hora: ' +
+      esc(stamp) +
+      "<br>Obrigado, volte sempre!</div></div>" +
+      printBtn +
+      (o.table && k === 0 && !preparation
+        ? btn("Só preparo", "receipt(" + id + ",3)")
+        : ""),
   );
 }
 function transfer(id) {
@@ -1776,6 +2065,7 @@ function tableTile(t, j) {
   );
 }
 function openTable(t) {
+  posDraft = { ...posDraft, table: "mesa:" + t, settle: "" };
   tableSel = t;
   d.open && d.close();
   go("PDV");
@@ -2047,6 +2337,7 @@ if (admin) {
   document.addEventListener("pointerdown", unlockAudio, true);
   main.addEventListener("input", (e) => {
     // Busca e filtros não contam: só formulários de cadastro e caixa.
+    if (e.target.closest(".posFields,.posEditor")) return;
     if (!e.target.matches("#search,#filter,#channel,#start,#end")) dirty = true;
   });
 }
@@ -2162,7 +2453,8 @@ function audit(log) {
 function cashView(j) {
   let c = s.cash[j];
   show(
-    brand() + "<h2>Caixa de " +
+    brand() +
+      "<h2>Caixa de " +
       esc(c.who) +
       "</h2><p>Aberto " +
       when(c.at) +
@@ -2294,13 +2586,7 @@ function arrangeLogin() {
   login.append(first);
   login.querySelector("h1").outerHTML =
     '<span class="kicker">DOCE LU BISTRÔ</span><h1>Acesso da equipe</h1><p>Entre para gerenciar a loja.</p>';
-  main.append(
-    block(
-      "loginPhoto",
-      brand(),
-    ),
-    login,
-  );
+  main.append(block("loginPhoto", brand()), login);
   $("#user").autocomplete = "username";
   $("#pass").autocomplete = "current-password";
   login.onkeydown = (e) => {
@@ -2322,10 +2608,7 @@ function arrangeOffice(tabs) {
       ? exit.nextElementSibling
       : null;
   title.remove();
-  const side = block(
-    "rail",
-    '<div class="identity">' + brand() + '</div>',
-  );
+  const side = block("rail", '<div class="identity">' + brand() + "</div>");
   const area = block("destinations");
   for (const group of [
     ["Atendimento", "Pedidos", "PDV", "Mesas", "Caixa"],
@@ -2368,7 +2651,8 @@ function arrangeOffice(tabs) {
   );
   const head = block(
     "workspaceTop",
-    brand() + "<h1>" +
+    brand() +
+      "<h1>" +
       esc(page) +
       '</h1><span class="shopState ' +
       (h.open ? "open" : "") +
@@ -2461,19 +2745,26 @@ function arrangeOffice(tabs) {
         );
         lines.append(row);
       });
-      if (
-        cart.length &&
-        !tableSel &&
-        ["admin", "gerente", "caixa"].includes(s.role) &&
-        h.methods.length
-      ) {
-        bar.insertAdjacentHTML(
-          "beforeend",
-          btn("Receber no balcão", "counterSale()", "directSale"),
-        );
-      }
-      receipt.append(lines, bar);
-      body.append(receipt);
+      bar.remove();
+      const browse = block("posBrowse");
+      browse.append(tools, cats, $("#list"));
+      body.append(browse, receipt);
+      receipt.append(lines);
+      if (lastSale && order(lastSale))
+        receipt
+          .querySelector("h3")
+          .insertAdjacentHTML(
+            "beforeend",
+            btn(
+              "Imprimir #" + lastSale,
+              "receipt(" +
+                lastSale +
+                "," +
+                (order(lastSale).paid ? 2 : 0) +
+                ")",
+            ),
+          );
+      posControls(receipt);
     } else bar.remove();
   }
   if (page === "Configurações") {

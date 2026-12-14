@@ -319,6 +319,28 @@ export function run(s, b, user) {
   };
   let total = (x) =>
     sum(x.items.map((i) => i.qty * i.price)) + x.fee + x.extra - x.discount;
+  function receive(payment) {
+    o.discount = num(b.discount);
+    o.extra = num(b.extra);
+    o.total = total(o);
+    check(o.total >= 0, "Confira o desconto: maior que o total");
+    num(o.total);
+    check(
+      payment &&
+        typeof payment === "object" &&
+        !Array.isArray(payment) &&
+        Object.keys(payment).length &&
+        sum(Object.values(payment).map(num)) === o.total,
+      "Confira a soma dos pagamentos",
+    );
+    for (let [k, v] of Object.entries(payment)) {
+      check(shop.methods.includes(k) && !Object.hasOwn(Object.prototype, k));
+      cash.expected[k] = (cash.expected[k] || 0) + v;
+    }
+    o.paid = at;
+    o.pay = payment;
+    cash.moves.push({ id: o.id, at, pay: o.pay });
+  }
   switch (op) {
     case "shop":
       check(manager);
@@ -600,6 +622,11 @@ export function run(s, b, user) {
         };
       });
       check(items.length);
+      if (b.posPay != null)
+        check(
+          cashier && cash && type !== "Mesa" && b.counterPayment == null,
+          "Confira o caixa e o atendimento.",
+        );
       if (type === "Mesa") {
         check(shop.tables.includes(b.table));
         // Cada lançamento na mesa é uma rodada: a cozinha vê só o que é novo
@@ -665,6 +692,18 @@ export function run(s, b, user) {
             "Confira o agendamento: a loja está fechada nesse horário",
           );
         }
+      }
+      if (b.posPay != null) {
+        check(
+          total(o) + num(b.extra) - num(b.discount) === b.expected,
+          "Total alterado. Confira o pedido.",
+        );
+        receive(b.posPay);
+        o.method = Object.keys(o.pay)
+          .filter((k) => o.pay[k])
+          .join(", ");
+        if (!delivery) o.status = "Finalizado";
+        o.history.push({ op: "pay", who, at, id: o.id });
       }
       if (b.counterPayment != null) {
         check(
@@ -772,22 +811,7 @@ export function run(s, b, user) {
           !["Cancelado", "Transferido"].includes(o.status),
         "Abra o caixa e confira o pedido",
       );
-      o.discount = num(b.discount);
-      o.extra = num(b.extra);
-      o.total = total(o);
-      check(o.total >= 0, "Confira o desconto: maior que o total");
-      check(
-        b.pay &&
-          typeof b.pay === "object" &&
-          sum(Object.values(b.pay).map(num)) === o.total,
-        "Confira a soma dos pagamentos",
-      );
-      for (let [k, v] of Object.entries(b.pay)) {
-        check(shop.methods.includes(k) && !Object.hasOwn(Object.prototype, k));
-        cash.expected[k] = (cash.expected[k] || 0) + v;
-      }
-      o.paid = at;
-      o.pay = b.pay;
+      receive(b.pay);
       // Mesa fecha no recebimento. Balcão, retirada e entrega pagos antes do
       // preparo continuam na fila até ficarem prontos e serem finalizados.
       if (
@@ -795,7 +819,7 @@ export function run(s, b, user) {
         ["Pronto", "Saiu para entrega"].includes(o.status)
       )
         o.status = "Finalizado";
-      cash.moves.push({ id, at, pay: b.pay });
+
       break;
     case "served": {
       // Garçom confirma que levou à mesa o que a cozinha deixou pronto.
@@ -841,7 +865,7 @@ export function run(s, b, user) {
       let p = s.products.find((x) => x.id === i.id);
       if (p) stock(p, i.qty);
       b.reason = b.reason + " · " + i.qty + " × " + i.name;
-      o.total = num(total(o));
+      o.total = total(o);
       if (!o.items.length) o.status = "Cancelado";
       break;
     }

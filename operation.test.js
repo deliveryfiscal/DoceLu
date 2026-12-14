@@ -128,3 +128,46 @@ test("Arquivamento preserva pedidos e impede venda. Só administrador restaura",
   call({ op: "order", items });
   assert.equal(state.orders.length, 2);
 });
+
+test("PDV divide o recebimento sem duplicar o caixa e mantém a entrega na produção", () => {
+  const { state, call, items } = fixture();
+  const expected = items[0].price + 400 - 100 + 50;
+  const sale = {
+    op: "order",
+    items,
+    type: "Entrega",
+    name: "Teste",
+    phone: "11999999999",
+    zone: "Centro",
+    address: "Rua 1",
+    fee: 400,
+    discount: 100,
+    extra: 50,
+    expected,
+    key: crypto.randomUUID(),
+    posPay: { Pix: 100, Dinheiro: expected - 100 },
+  };
+  assert.throws(() => call(sale));
+  call({ op: "open", value: 0 });
+  assert.throws(() => call({ ...sale, expected: 0 }));
+  assert.throws(() => call({ ...sale, posPay: { Pix: 1 } }));
+  assert.throws(() => call({ ...sale, posPay: { Outro: expected } }));
+  assert.throws(() => call({ ...sale, table: "Mesa 1" }));
+  assert.throws(() => call(sale, { name: owner.name, role: "garcom" }));
+  const first = call(sale);
+  assert.deepEqual(call(sale), first);
+  assert.equal(state.cash[0].moves.length, 1);
+  assert.equal(state.orders[0].status, "Novo");
+  assert.equal(state.orders[0].total, expected);
+  assert.equal(state.cash[0].expected.Dinheiro, expected - 100);
+  assert.equal(state.cash[0].expected.Pix, 100);
+  assert.throws(() =>
+    call({
+      op: "pay",
+      id: first.id,
+      discount: 0,
+      extra: 0,
+      pay: { Pix: expected },
+    }),
+  );
+});

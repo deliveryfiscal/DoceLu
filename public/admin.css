@@ -1394,3 +1394,105 @@
     font-size: 13px;
   }
 }
+
+@media screen {
+  .backoffice .office[data-page="PDV"] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 540px;
+    padding-bottom: 0;
+  }
+  .office[data-page="PDV"] .workspaceTop { padding: 9px 18px; }
+  .backoffice .office[data-page="PDV"] .desk {
+    flex: 1;
+    width: 100%;
+    display: grid;
+    min-height: 0;
+    grid-template: minmax(0,1fr) / minmax(0,1fr) clamp(325px,29vw,450px);
+    padding: 12px;
+    gap: 14px;
+  }
+  .backoffice .desk .posBrowse {
+    display: grid;
+    grid-template: auto minmax(0,1fr) / clamp(108px,10vw,152px) minmax(0,1fr);
+    gap: 10px;
+    height: 100%;
+    min-height: 0;
+  }
+  .posBrowse .findBar { grid-column: 1/-1; margin: 0; }
+  .posBrowse .findBar label { margin: 0; font-size: 13px; }
+  .desk .posBrowse aside, .desk .posBrowse #list, .posEditor {
+    grid-auto-rows: max-content;
+    overflow: auto;
+    scrollbar-width: thin;
+    align-content: start;
+    padding: 0 4px 12px 0;
+    min-width: 0;
+    margin: 0;
+  }
+  .desk .posBrowse aside { display: grid; grid-template-columns: minmax(0,1fr); }
+  .desk .posBrowse aside button {
+    border-radius: 10px;
+    justify-content: start;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 10px;
+  }
+  .backoffice .desk .posBrowse #list {
+    grid-template-columns: repeat(auto-fill,minmax(min(143px,100%),1fr));
+    gap: 8px;
+  }
+  .posBrowse #list .item { font-size: 13px; padding: 8px; gap: 6px; overflow-wrap: anywhere; }
+  .posBrowse #list .item img { aspect-ratio: auto; max-width: none; }
+  .posBrowse #list .item img, .posBrowse #list .item:not(:has(img)):before { height: clamp(66px,11vh,112px); }
+  .posBrowse #list .item strong { padding: 5px 9px; }
+  .posBrowse:has(.posEditor) > :not(.posEditor) { display:none; }
+  .posEditor { grid-area: 1/1/-1/-1; background:white; border-radius: 12px; padding: 16px; }
+  .backoffice .office[data-page="PDV"] .desk .basketPanel {
+    position: static;
+    grid-area: 1/2;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    padding: 12px;
+    overflow: auto;
+    border-radius: 15px;
+    gap: 7px;
+    z-index: auto;
+  }
+  .backoffice .basketPanel h3 {
+    display: flex;
+    font-size: 16px;
+    gap: 6px;
+    padding-bottom: 7px;
+  }
+  .basketPanel h3 button { margin: 0 0 0 auto; min-height:32px; padding: 5px 7px; font-size: 12px; }
+  .backoffice .basketPanel .basketLines { display:block; flex:1 0 105px; min-height:105px; }
+  .basketPanel .zero { padding: 14px 0; gap: 3px; font-size: 13px; }
+  .basketPanel .zero svg { display:none; }
+  .backoffice .desk .basketRow { padding: 8px 0; font-size:14px; }
+  .backoffice .desk .basketRow .lineTools { grid-area: 2/2; gap: 4px; }
+  .basketPanel .posFields { flex: none; border-top: 1px solid var(--line); }
+  .posFields .posPair, .posFields #posSplit {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+  }
+  .posFields #posSplit { grid-template-columns: repeat(auto-fit,minmax(88px,1fr)); }
+  .desk .posFields label { display:block; margin: 5px 0 0; font-size: 12px; font-weight: 600; }
+  .desk .posFields :is(input,select) { width:100%; min-width:0; min-height: 36px; padding: 7px; margin: 2px 0 0; font-size: 14px; }
+  .desk .posFields details { padding: 0; border: none; box-shadow: none; margin: 0; }
+  .posFields summary { font-size: 13px; margin: 7px 0 0; }
+  .posFooter { border-top: 1px solid var(--line); padding-top: 6px; }
+  #posTotal { font-size: 20px; font-weight: 750; }
+  #posHint { font-size: 12px; }
+  .posFooter button { width:100%; margin: 6px 0 0; }
+  .posFooter button:disabled { opacity:.55; cursor: default; }
+  @media (max-width: 991px) {
+    .backoffice .office[data-page="PDV"] { min-height: 740px; }
+    .office[data-page="PDV"] .rail { flex:none; }
+    .backoffice .office[data-page="PDV"] .desk { gap: 8px; padding: 8px; }
+  }
+}

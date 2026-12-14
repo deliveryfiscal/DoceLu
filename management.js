@@ -7,6 +7,14 @@ export function execute(s, b, u) {
     return {
       ...run(s, b, u),
       ...(u?.role === "admin" && s.company ? { company: s.company } : {}),
+      ...(u?.role && s.company
+        ? {
+            receiptCompany: {
+              tradeName: s.company.tradeName,
+              cnpj: s.company.cnpj,
+            },
+          }
+        : {}),
       staff:
         u?.role === "admin"
           ? (s.staff || []).map(({ name, role, enabled }) => ({
