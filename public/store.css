@@ -1108,3 +1108,398 @@ nav .ico {
   padding: 6px 10px;
   font-weight: 650;
 }
+
+/* Computador: mantém a vitrine compacta e a impressão independentes. */
+@media screen and (min-width: 992px) {
+  body.store {
+    --pad: clamp(24px, 3vw, 52px);
+    --bar: 78px;
+    max-width: 1480px;
+  }
+  .store main,
+  .store main:has(.floating) {
+    padding: 0 var(--pad) 110px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .store main > * {
+    min-width: 0;
+  }
+  .store main > header:not(.co-top) {
+    grid-area: 1 / 1 / 2 / -1;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    padding: 0 var(--pad);
+    margin: 0 calc(-1 * var(--pad));
+    height: var(--bar);
+    background: #092c20;
+    color: white;
+    justify-content: flex-start;
+    gap: 16px;
+  }
+  .store header:not(.co-top) .tools {
+    margin-left: auto;
+    gap: 10px;
+  }
+  .store header:not(.co-top) .wordmark {
+    font-size: 24px;
+  }
+  .store .light:not(.co-top) sub {
+    color: #ffebce;
+  }
+  .store header .customLogo {
+    max-width: 148px;
+    max-height: 68px;
+    object-fit: contain;
+  }
+  .store main nav {
+    position: sticky;
+    grid-area: 1 / 1 / 2 / -1;
+    top: 0;
+    bottom: auto;
+    align-self: start;
+    z-index: 7;
+    margin: 0 122px 0 230px;
+    max-width: none;
+    padding: 0;
+    gap: 4px;
+    height: var(--bar);
+    background: transparent;
+    justify-content: center;
+  }
+  .store main nav button {
+    flex: 0 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 12px clamp(9px, 1.25vw, 22px);
+    font-size: clamp(14px, 1.08vw, 16px);
+    border-radius: 24px;
+  }
+  .store nav .ico {
+    width: 19px;
+    height: 19px;
+    margin: 0;
+  }
+  .store main nav button:not(.current):hover,
+  .store header:not(.co-top) button:hover {
+    background: #ffffff22;
+  }
+  .store main .status {
+    margin: 0 calc(-1 * var(--pad));
+    grid-column: 1/-1;
+    padding: 0 0 2px;
+    border-radius: 0;
+  }
+  .store .status button {
+    padding: 4px 14px;
+    border: 0;
+  }
+  .store .banner {
+    margin: 0 calc(-1 * var(--pad));
+    height: 10.6em;
+    font-size: clamp(31px, 2.55vw, 38px);
+    background:
+      linear-gradient(to right, #091608 0% 36%, transparent 63%),
+      #091608 url(/banner.webp) right 22% / 65% auto no-repeat;
+    border-radius: 0;
+  }
+  .store .copy {
+    left: 14%;
+    top: 12%;
+  }
+  .store .copy h1 {
+    font-size: 1.09em;
+  }
+  .store .script {
+    font-size: 2.22em;
+  }
+  .store .copy .love {
+    left: 5.8em;
+  }
+  .store main .cta {
+    font-size: 0.51em;
+    margin-top: 0.3em;
+  }
+  .store .wave {
+    height: 10%;
+  }
+  .store .shortcuts {
+    gap: 18px;
+    margin: 12px 0 6px;
+  }
+  .store main .shortcuts button {
+    min-height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 13px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #143729;
+  }
+  .store .shortcuts svg {
+    width: 33px;
+    height: 33px;
+    margin: 0;
+  }
+  .store .shortcuts button:hover,
+  .store .ribbon button:hover {
+    background: #f5d9af;
+  }
+  .store .headline button,
+  .store main .allLink {
+    font-size: 15px;
+    font-weight: bold;
+  }
+  .store .trio {
+    gap: 18px;
+  }
+  .store main .mini {
+    font-size: 16px;
+  }
+  .store .trio .mini .openProduct img {
+    aspect-ratio: 2.15;
+  }
+  .store .mini .copyItem {
+    padding: 14px 66px 14px 16px;
+    text-align: left;
+  }
+  .store .mini .quick {
+    position: absolute;
+    bottom: 6px;
+    right: 6px;
+  }
+  .store .mini:has(.counter) .copyItem {
+    padding-right: 16px;
+  }
+  .store .mini .counter {
+    margin: 0 12px 12px;
+  }
+  .store .strip {
+    gap: 18px;
+    scrollbar-color: #b68e5e #f5e6d4;
+    scrollbar-width: thin;
+  }
+  .store .strip .mini {
+    flex: 0 0 calc((100% - 72px) / 5);
+  }
+  .store .strip .mini .openProduct img {
+    aspect-ratio: 1.42;
+  }
+  .store main .quick:hover,
+  .store .counter button:hover,
+  .store main .cta:hover {
+    filter: brightness(1.06);
+  }
+  .store .mini:hover,
+  .store main .rowProduct:hover {
+    box-shadow: 0 4px 14px #54280420;
+  }
+  .store main .floating {
+    bottom: 20px;
+    max-width: 410px;
+  }
+  .store main .up {
+    bottom: 22px;
+    right: 24px;
+  }
+  .store .toast {
+    bottom: 90px;
+  }
+  .store dialog:has(#qty) {
+    margin: auto;
+    max-height: 90dvh;
+  }
+  .store main:has(.ribbon) {
+    grid-template-columns: clamp(200px, 17vw, 246px) minmax(0, 1fr);
+    grid-template-rows: var(--bar) auto auto auto 1fr;
+    column-gap: 28px;
+  }
+  .store main:has(.ribbon) > h1 {
+    grid-column: 1;
+    margin: 25px 0 4px;
+  }
+  .store main:has(.ribbon) > p {
+    grid-column: 1;
+    margin: 4px 0 14px;
+    line-height: 1.35;
+  }
+  .store main:has(.ribbon) .find {
+    grid-area: 3 / 2;
+    margin: 20px 0 0;
+  }
+  .store main:has(.ribbon) .find input {
+    font-size: 16px;
+    padding: 14px 18px;
+  }
+  .store .ribbon {
+    grid-column: 1;
+    grid-row: 5;
+    flex-direction: column;
+    align-self: start;
+    top: calc(var(--bar) + 8px);
+    max-height: calc(100dvh - var(--bar) - 32px);
+    overflow: auto;
+    scrollbar-width: thin;
+    scroll-snap-type: none;
+    gap: 5px;
+    padding-right: 6px;
+  }
+  .store main .ribbon button {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    text-align: left;
+    flex: none;
+    padding: 6px 8px;
+    border-radius: 12px;
+    background: transparent;
+    font-size: 15px;
+  }
+  .store .ribbon :is(img, svg) {
+    margin: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    flex: none;
+  }
+  .store main .ribbon button:hover {
+    background: #f6e5cf;
+  }
+  .store main .ribbon button.chosen {
+    order: -1;
+    background: #0e412f;
+    color: white;
+  }
+  .store #results {
+    grid-area: 5 / 2;
+    align-self: start;
+  }
+  .store #results > h2:first-child {
+    margin-top: 10px;
+  }
+  .store .rows {
+    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .store main .rowProduct {
+    margin: 0;
+    padding: 12px;
+    background: #fffcf7;
+    border: 1px solid #f0e1cd;
+    min-height: 124px;
+  }
+  .store .rowProduct img {
+    width: clamp(78px, 7.6vw, 114px);
+    flex: none;
+  }
+  .store .rowProduct .copyItem {
+    padding: 8px 12px;
+    line-height: 1.3;
+    font-size: 16px;
+  }
+  .store .rowProduct small {
+    font-size: 13px;
+  }
+  .store .rowProduct :is(.quick, .counter) {
+    margin: 0;
+    align-self: center;
+    flex: none;
+  }
+  .store main:has(.co-top) {
+    max-width: 1260px;
+    margin: auto;
+    grid-template-columns: minmax(0, 1.55fr) minmax(350px, 1fr);
+    column-gap: 22px;
+    align-items: start;
+  }
+  .store main:has(.co-top) > :is(header, .co-hero, .co-steps, .co-alert) {
+    grid-column: 1/-1;
+  }
+  .store main .co-card {
+    grid-column: 1;
+    margin: 0 0 16px;
+    padding: 22px;
+  }
+  .store main .co-sum {
+    grid-column: 2;
+    grid-row: 4 / span 5;
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+  }
+  .store main:has(.co-alert) .co-sum {
+    grid-row-start: 5;
+  }
+  .store .co-hero {
+    padding: 22px 28px;
+  }
+  .store .co-top {
+    margin: 0;
+    padding: 10px 0;
+  }
+  .store .co-steps li {
+    font-size: 15px;
+  }
+  body:not(.store) {
+    max-width: 1550px;
+    padding: 0 2vw;
+  }
+  body:not(.store) main > button {
+    padding: 10px 13px;
+    font-size: 15px;
+  }
+  body:not(.store) aside {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    overflow: visible;
+  }
+  body:not(.store) aside button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    min-width: 0;
+    padding: 6px 12px;
+    margin: 0;
+  }
+  body:not(.store) aside img {
+    width: 31px;
+    height: 31px;
+    margin: 0;
+    border-radius: 8px;
+  }
+  body:not(.store) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+    gap: 14px;
+  }
+  body:not(.store) nav {
+    max-width: min(96vw, 1490px);
+    justify-content: end;
+  }
+  body:not(.store) main:has(#pass) {
+    max-width: 490px;
+    margin: 10vh auto 0;
+  }
+  body:not(.store) main:has(#pass) .gold {
+    display: block;
+    width: 100%;
+    margin-top: 16px;
+  }
+  body:not(.store) .item img {
+    max-width: 100px;
+  }
+  body:not(.store) .item {
+    margin: 0;
+    padding: 13px;
+    gap: 10px;
+  }
+  body:not(.store) .item strong {
+    padding: 4px 10px;
+  }
+}
