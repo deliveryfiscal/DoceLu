@@ -139,3 +139,49 @@ test("Pedido do site entra recebido no caixa da gerência e item cancelado é es
   call("order", { items, table: "Mesa 1" });
   assert.equal(state.orders.at(-1).paid, undefined);
 });
+
+test("Crediário: só no PDV com cliente, fica a receber e é quitado depois", () => {
+  const { state, call, items, price } = store();
+  const base = { items, name: "Cliente Fiado", phone: "11 98888-1234" };
+  assert.throws(() => call("order", { items, credit: true }));
+  assert.throws(() =>
+    call("order", { ...base, credit: true, posMethod: "Pix" }),
+  );
+  assert.throws(() =>
+    call("order", { ...base, credit: true, table: "Mesa 1" }),
+  );
+  // Site não pode usar crediário.
+  state.shop.open = true;
+  state.shop.pickup = true;
+  assert.throws(() =>
+    run(
+      state,
+      {
+        op: "order",
+        key: crypto.randomUUID(),
+        ...base,
+        type: "Retirada",
+        method: "Pix",
+        credit: true,
+      },
+      null,
+    ),
+  );
+  const { id } = call("order", { ...base, credit: true, done: true });
+  const o = state.orders.find((x) => x.id === id);
+  assert.equal(o.method, "Crediário");
+  assert.equal(o.status, "Finalizado");
+  assert.equal(o.paid, undefined);
+  assert.equal(state.cash.length, 0);
+  // Pedido em produção no crediário pode ser finalizado sem pagamento.
+  const second = call("order", { ...base, credit: true });
+  call("status", { id: second.id, status: "Finalizado" });
+  // Quitação.
+  call("open", { value: 0 });
+  call("pay", { id, discount: 0, extra: 0, pay: { Pix: price } });
+  assert.ok(state.orders.find((x) => x.id === id).paid);
+  assert.equal(state.cash[0].expected.Pix, price);
+  // Histórico do cliente acha pelo telefone com ou sem formatação.
+  const h = call("history", { phone: "11988881234" });
+  assert.equal(h.orders.length, 2);
+});

@@ -448,7 +448,9 @@ async function act(op, data) {
         notice(
           data.posPay
             ? "Venda #" + r.id + " recebida · " + money(data.expected)
-            : "Pedido #" + r.id + " lançado",
+            : data.credit
+              ? "Pedido #" + r.id + " no crediário de " + data.name
+              : "Pedido #" + r.id + " lançado",
         );
       } else if (!admin) success(r.id, data);
       else if (data.table) {
@@ -554,6 +556,7 @@ function draw() {
               "PDV",
               "Mesas",
               "Caixa",
+              "Crediário",
               "Clientes",
               ...(mgr
                 ? ["Produtos", "Configurações", "Relatórios", "Auditoria"]
@@ -1055,6 +1058,9 @@ function bag() {
           pick("mobileMethod", [
             ["", "Selecione"],
             ...h.methods.map((m) => [m, m]),
+            ...(["admin", "gerente", "caixa"].includes(s.role)
+              ? [["credit", "Crediário (pagar depois)"]]
+              : []),
           ]) +
           "</label>" +
           changeFields("mobile") +
@@ -1082,7 +1088,17 @@ function bag() {
     d.querySelector('button[onclick="submitOrder()"]').disabled =
       !v("mobileMethod") || !ch.valid;
   };
-  d.oninput = update;
+  $("#customer").setAttribute("list", "posNames");
+  $("#phone").setAttribute("list", "posClients");
+  $("#phone").type = "tel";
+  $("#posTotal").insertAdjacentHTML("beforebegin", clientLists());
+  d.oninput = (e) => {
+    if (["phone", "customer"].includes(e.target.id)) {
+      const c = findClient(e.target.value, e.target.id);
+      if (c) fillClient(c, e.target.id);
+    }
+    update();
+  };
   $("#table").onchange = $("#area").onchange = update;
   update();
 }
@@ -1110,15 +1126,7 @@ function posControls(panel) {
       '<label>Telefone<input type="tel" id="phone" list="posClients" placeholder="Buscar cliente" value="' +
       esc(posDraft.phone) +
       '"></label></div>' +
-      '<datalist id="posClients">' +
-      s.clients
-        .filter((c) => c.phone)
-        .map(
-          (c) =>
-            '<option value="' + esc(c.phone) + '">' + esc(c.name) + "</option>",
-        )
-        .join("") +
-      "</datalist>" +
+      clientLists() +
       '<div class="posPair">' +
       input("customer", "Nome") +
       input("posNote", "Observação") +
@@ -1142,6 +1150,7 @@ function posControls(panel) {
           ["", "Selecione"],
           ...h.methods.map((m) => ["pay:" + m, m]),
           ...(canPay ? [["split", "Dividir pagamento"]] : []),
+          ...(cashier ? [["credit", "Crediário (pagar depois)"]] : []),
         ],
         posDraft.settle,
       ) +
@@ -1183,13 +1192,18 @@ function posControls(panel) {
     const canCollect = canPay && !table;
     const splitOption = $('#settle option[value="split"]');
     if (splitOption) splitOption.disabled = !canCollect;
-    if (!canCollect && v("settle") === "split") $("#settle").value = "";
+    const creditOption = $('#settle option[value="credit"]');
+    if (creditOption) creditOption.disabled = table;
+    if (!canCollect && ["split", "credit"].includes(v("settle")))
+      $("#settle").value = "";
+    const credit = v("settle") === "credit";
     $("#timing").hidden = !canCollect || v("settle") === "split";
     const paid =
+      !credit &&
       canCollect &&
       (v("collect") === "now" || v("settle") === "split") &&
       v("settle");
-    const method = v("settle").slice(4);
+    const method = credit ? "" : v("settle").slice(4);
     $("#posSplit").hidden = paid !== "split";
     $("#adjust").hidden = !paid;
     const fee = delivery ? h.zones[v("area")] || 0 : 0;
@@ -1242,8 +1256,20 @@ function posControls(panel) {
         : "Cadastre uma forma de pagamento em Configurações.";
     else if (!change.valid && !v("posNeed"))
       $("#posHint").textContent = "Informe se precisa de troco.";
+    const debtor = v("customer") && v("phone").replace(/\D/g, "").length >= 10;
+    if (credit) {
+      $("#posHint").textContent = debtor
+        ? "Fica no crediário de " + v("customer") + ", para pagar depois."
+        : "Crediário: informe nome e telefone do cliente.";
+      button.textContent = "Lançar no crediário";
+    }
     button.disabled =
-      !cart.length || !valid || !!invalidSplit || !change.valid || !v("settle");
+      !cart.length ||
+      !valid ||
+      !!invalidSplit ||
+      (!credit && !change.valid) ||
+      !v("settle") ||
+      (credit && !debtor);
     for (const el of fields.querySelectorAll("input,select"))
       posDraft[el.id] = el.value;
     posDraft.adjust = $("#adjust").open;
@@ -1251,10 +1277,11 @@ function posControls(panel) {
       delivery,
       table,
       paid,
+      credit,
       total,
       split,
       method,
-      changeFor: change.changeFor,
+      changeFor: credit ? 0 : change.changeFor,
       valid: !button.disabled,
     };
   };
@@ -1268,12 +1295,9 @@ function posControls(panel) {
       $("#posNeed").value = "";
       $("#posTender").value = "";
     }
-    if (e.target.id === "phone") {
-      const digits = v("phone").replace(/\D/g, "");
-      const c =
-        digits.length >= 10 &&
-        s.clients.find((x) => x.phone?.replace(/\D/g, "") === digits);
-      if (c) $("#customer").value = c.name;
+    if (["phone", "customer"].includes(e.target.id)) {
+      const c = findClient(e.target.value, e.target.id);
+      if (c) fillClient(c, e.target.id);
     }
     update();
   };
@@ -1287,7 +1311,7 @@ function posControls(panel) {
 async function submitPos() {
   if (busy || !cart.length) return;
   if ($(".posEditor")) return notice("Salve o item ou volte aos produtos.");
-  const { delivery, paid, total, split, valid, method, changeFor } =
+  const { delivery, paid, credit, total, split, valid, method, changeFor } =
     $(".basketPanel").readSale();
   if (!valid) return;
   const zone = v("area");
@@ -1315,7 +1339,11 @@ async function submitPos() {
     phone: v("phone"),
     note: v("posNote"),
     changeFor,
-    ...(paid ? {} : { posMethod: method }),
+    ...(credit
+      ? { credit: true, done: v("collect") === "now" && !delivery }
+      : paid
+        ? {}
+        : { posMethod: method }),
     table: tableSel,
     ...(delivery
       ? { type: "Entrega", address: v("streetPos"), zone, fee: h.zones[zone] }
@@ -1331,6 +1359,447 @@ async function submitPos() {
   }).finally(() => {
     desk.inert = false;
   });
+}
+// Clientes cadastrados no PDV: sugestões por telefone e por nome; ao
+// reconhecer o cliente, completa nome, telefone e endereço de entrega.
+const digitsOf = (x) => String(x || "").replace(/\D/g, "");
+function clientLists() {
+  const opt = (value, label) =>
+    '<option value="' + esc(value) + '">' + esc(label) + "</option>";
+  return (
+    '<datalist id="posClients">' +
+    s.clients
+      .filter((c) => c.phone)
+      .map((c) => opt(c.phone, c.name))
+      .join("") +
+    '</datalist><datalist id="posNames">' +
+    s.clients.map((c) => opt(c.name, c.phone || "")).join("") +
+    "</datalist>"
+  );
+}
+function findClient(text, by) {
+  if (by === "phone") {
+    const d = digitsOf(text);
+    if (d.length < 8) return null;
+    return (
+      s.clients.find((c) => digitsOf(c.phone) === d) ||
+      (d.length >= 10 &&
+        s.clients.find((c) => digitsOf(c.phone).endsWith(d.slice(-9)))) ||
+      null
+    );
+  }
+  const n = norm(text || "").trim();
+  return n.length >= 2
+    ? s.clients.find((c) => norm(c.name).trim() === n) || null
+    : null;
+}
+function fillClient(c, from) {
+  if (from !== "customer") $("#customer").value = c.name;
+  if (from !== "phone" && c.phone) $("#phone").value = c.phone;
+  const street = $("#streetPos");
+  if (c.address && street && !street.value.trim()) {
+    const zone = Object.keys(h.zones).find((z) =>
+      c.address.trim().endsWith(" " + z),
+    );
+    street.value = zone
+      ? c.address.trim().slice(0, -zone.length - 1)
+      : c.address.trim();
+    if (zone && $("#area") && !$("#area").value) $("#area").value = zone;
+  }
+  const debt = creditOf(c.phone);
+  if (debt.total)
+    notice(c.name + " tem " + money(debt.total) + " em aberto no crediário");
+}
+// ---------- Crediário (fiado) ----------
+const openCredit = () =>
+  s.orders.filter(
+    (o) =>
+      o.credit && !o.paid && !["Cancelado", "Transferido"].includes(o.status),
+  );
+function creditOf(phone) {
+  const d = digitsOf(phone),
+    list = d ? openCredit().filter((o) => digitsOf(o.phone) === d) : [];
+  return { list, total: list.reduce((a, o) => a + o.total, 0) };
+}
+const shortDate = (t) =>
+  new Date(t).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+const daysSince = (t) =>
+  Math.max(0, Math.floor((Date.now() - Date.parse(t)) / 864e5));
+const itemsText = (o) => o.items.map((i) => i.qty + "× " + i.name).join(", ");
+function waLink(phone, text) {
+  let d = digitsOf(phone);
+  if (d.length <= 11) d = "55" + d;
+  return "https://wa.me/" + d + "?text=" + encodeURIComponent(text);
+}
+let creditGroups = [];
+function creditPage() {
+  const open = openCredit(),
+    groups = new Map();
+  for (const o of open) {
+    const k = digitsOf(o.phone) || norm(o.name);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(o);
+  }
+  const month = day(Date.now()).slice(0, 7),
+    paidMonth = s.orders.filter(
+      (o) => o.credit && o.paid && day(o.paid).slice(0, 7) === month,
+    ),
+    sumOf = (a) => a.reduce((x, o) => x + o.total, 0);
+  creditGroups = [...groups.values()]
+    .map((a) => ({
+      name: a.at(-1).name,
+      phone: a.at(-1).phone,
+      orders: a.sort((x, y) => x.id - y.id),
+      total: sumOf(a),
+    }))
+    .sort((x, y) => y.total - x.total);
+  const shown = creditGroups
+    .map((g, j) => [g, j])
+    .filter(([g]) => norm(g.name + " " + g.phone).includes(norm(q)));
+  const stat = (t, x) => "<div><small>" + t + "</small><b>" + x + "</b></div>";
+  const card = ([g, j]) =>
+    '<div class="cashPanel creditCard"><div class="cashHead"><div><b>' +
+    esc(g.name) +
+    "</b><small>" +
+    esc(g.phone) +
+    " · em aberto desde " +
+    shortDate(g.orders[0].at) +
+    " (" +
+    daysSince(g.orders[0].at) +
+    ' dias)</small></div><b class="creditTotal">' +
+    money(g.total) +
+    '</b></div><table class="t2 cashMoves">' +
+    g.orders
+      .map(
+        (o) =>
+          "<tr><td>#" +
+          o.id +
+          "<small>" +
+          shortDate(o.at) +
+          "</small></td><td>" +
+          esc(itemsText(o)) +
+          "<small>" +
+          esc(o.type + " · " + o.status) +
+          '</small></td><td class="n">' +
+          money(o.total) +
+          "</td></tr>",
+      )
+      .join("") +
+    '</table><div class="finishPick"><small>Receber tudo com:</small>' +
+    h.methods
+      .map((m, k) => btn(m, "receiveCredit(" + j + "," + k + ")", "gold"))
+      .join("") +
+    "</div>" +
+    (g.orders.length > 1
+      ? "<details><summary>Receber só um pedido</summary>" +
+        g.orders
+          .map(
+            (o) =>
+              '<div class="cashRow"><span><b>#' +
+              o.id +
+              " · " +
+              money(o.total) +
+              "</b><small>" +
+              shortDate(o.at) +
+              "</small></span><b></b>" +
+              finishBtns(o, "", "Receber #" + o.id) +
+              "</div>",
+          )
+          .join("") +
+        "</details>"
+      : "") +
+    (digitsOf(g.phone).length >= 10
+      ? '<a class="wa" target="_blank" rel="noopener" href="' +
+        esc(
+          waLink(
+            g.phone,
+            "Olá, " +
+              g.name +
+              "! Tudo bem? Consta em aberto no crediário da " +
+              h.name +
+              " o valor de " +
+              money(g.total) +
+              " (pedido" +
+              (g.orders.length > 1 ? "s " : " ") +
+              g.orders.map((o) => "#" + o.id).join(", ") +
+              "). Obrigado!",
+          ),
+        ) +
+        '">Cobrar no WhatsApp</a>'
+      : "") +
+    "</div>";
+  const recent = s.orders
+    .filter((o) => o.credit && o.paid)
+    .sort((x, y) => (y.paid > x.paid ? 1 : -1))
+    .slice(0, 15);
+  return (
+    '<div class="stats">' +
+    stat("Total a receber", money(sumOf(open))) +
+    stat("Clientes devendo", groups.size) +
+    stat("Pedidos em aberto", open.length) +
+    stat("Recebido no mês", money(sumOf(paidMonth))) +
+    "</div>" +
+    '<div class="findBar">' +
+    field("find", "Buscar cliente (nome ou telefone)", q) +
+    btn("Buscar", "q=v('find');draw()") +
+    "</div>" +
+    '<div class="creditList">' +
+    (shown.map(card).join("") ||
+      "<p>" +
+        (open.length
+          ? "Nenhum cliente encontrado na busca."
+          : "Nenhum pagamento pendente no crediário. Para vender fiado, escolha Crediário (pagar depois) no PDV.") +
+        "</p>") +
+    "</div>" +
+    (recent.length
+      ? '<div class="cashPanel"><h3>Quitados recentemente</h3><table class="t2 cashMoves">' +
+        recent
+          .map(
+            (o) =>
+              "<tr><td>" +
+              shortDate(o.paid) +
+              "</td><td>#" +
+              o.id +
+              " · " +
+              esc(o.name) +
+              "<small>" +
+              esc(o.method) +
+              '</small></td><td class="n in">' +
+              money(o.total) +
+              "</td></tr>",
+          )
+          .join("") +
+        "</table></div>"
+      : "")
+  );
+}
+async function receiveCredit(j, k) {
+  const g = creditGroups[j],
+    method = h.methods[k];
+  if (busy || !g || !method) return;
+  busy = true;
+  let done = 0;
+  try {
+    if (!ownCash()) await api("open", { value: 0 });
+    for (const o of g.orders) {
+      await api("pay", {
+        id: o.id,
+        pay: { [method]: o.total },
+        discount: o.discount || 0,
+        extra: o.extra || 0,
+        changeFor: 0,
+      });
+      done++;
+    }
+    notice(g.name + ": " + money(g.total) + " recebido em " + method);
+  } catch (e) {
+    alert(
+      (done ? done + " pedido(s) recebidos. " : "") +
+        "Não foi possível concluir: " +
+        e.message,
+    );
+  } finally {
+    busy = false;
+    await refresh(true);
+  }
+}
+// ---------- Clientes ----------
+function clientStats(orders) {
+  const valid = orders.filter(
+      (o) => !["Cancelado", "Transferido"].includes(o.status),
+    ),
+    month = day(Date.now()).slice(0, 7),
+    items = new Map(),
+    methods = new Map(),
+    types = new Map(),
+    add = (m, k, x) => m.set(k, (m.get(k) || 0) + x),
+    top = (m) => [...m].sort((a, b) => b[1] - a[1]);
+  for (const o of valid) {
+    o.items.forEach((i) => add(items, i.name, i.qty));
+    add(methods, o.method || "—", 1);
+    add(types, o.type, 1);
+  }
+  const spent = valid.reduce((a, o) => a + o.total, 0);
+  return {
+    count: valid.length,
+    month: valid.filter((o) => day(o.at).slice(0, 7) === month).length,
+    spent,
+    ticket: valid.length ? spent / valid.length : 0,
+    first: valid[0]?.at,
+    last: valid.at(-1)?.at,
+    cancelled: orders.length - valid.length,
+    items: top(items),
+    method: top(methods)[0]?.[0],
+    type: top(types)[0]?.[0],
+  };
+}
+function clientRows() {
+  const byPhone = new Map(),
+    byName = new Map();
+  for (const o of s.orders) {
+    const d = digitsOf(o.phone);
+    if (d) (byPhone.get(d) || byPhone.set(d, []).get(d)).push(o);
+    else if (o.name)
+      (
+        byName.get(norm(o.name)) ||
+        byName.set(norm(o.name), []).get(norm(o.name))
+      ).push(o);
+  }
+  const list = s.clients
+    .map((c, j) => [c, j])
+    .filter(([c]) => norm(c.name + " " + c.phone).includes(norm(q)))
+    .sort(([a], [b]) => a.name.localeCompare(b.name, "pt-BR"));
+  return (
+    "<p>" +
+    s.clients.length +
+    " cliente(s) cadastrados. Toque para ver a ficha completa.</p>" +
+    (list
+      .map(([c, j]) => {
+        const a =
+            (digitsOf(c.phone)
+              ? byPhone.get(digitsOf(c.phone))
+              : byName.get(norm(c.name))) || [],
+          st = clientStats(a),
+          debt = creditOf(c.phone).total;
+        return (
+          '<button class="row clientRow" onclick="clientView(' +
+          j +
+          ')"><b>' +
+          esc(c.name) +
+          (debt
+            ? ' <span class="debt">Crediário ' + money(debt) + "</span>"
+            : "") +
+          "</b><small>" +
+          esc(
+            [
+              c.phone,
+              st.count
+                ? st.count +
+                  (st.count === 1 ? " pedido" : " pedidos") +
+                  " recentes · último " +
+                  shortDate(st.last)
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ) +
+          "</small></button>"
+        );
+      })
+      .join("") || "<p>Nenhum cliente encontrado.</p>")
+  );
+}
+function clientView(j) {
+  const c = s.clients[j];
+  if (!c) return;
+  show(
+    '<div class="clientHead"><h2>' +
+      esc(c.name) +
+      "</h2><p>" +
+      esc([c.phone, c.address].filter(Boolean).join(" · ")) +
+      "</p>" +
+      (c.note ? "<p><i>" + esc(c.note) + "</i></p>" : "") +
+      btn("Editar cadastro", "client(" + j + ")") +
+      (digitsOf(c.phone).length >= 10
+        ? '<a class="wa" target="_blank" rel="noopener" href="' +
+          esc(waLink(c.phone, "Olá, " + c.name + "!")) +
+          '">WhatsApp</a>'
+        : "") +
+      '</div><div id="cprofile">Carregando pedidos…</div>',
+  );
+  const render = (orders) => {
+    if (!$("#cprofile")) return;
+    orders = orders.slice().sort((a, b) => a.id - b.id);
+    const st = clientStats(orders),
+      debt = creditOf(c.phone),
+      stat = (t, x) => "<div><small>" + t + "</small><b>" + x + "</b></div>";
+    $("#cprofile").innerHTML = orders.length
+      ? '<div class="stats">' +
+        stat("Pedidos", st.count) +
+        stat("Pedidos este mês", st.month) +
+        stat("Total gasto", money(st.spent)) +
+        stat("Ticket médio", money(Math.round(st.ticket))) +
+        stat(
+          "Último pedido",
+          st.last
+            ? shortDate(st.last) + " · há " + daysSince(st.last) + " dia(s)"
+            : "—",
+        ) +
+        stat(
+          "Cliente desde",
+          st.first ? shortDate(st.first) + "/" + st.first.slice(0, 4) : "—",
+        ) +
+        stat("Pagamento preferido", esc(st.method || "—")) +
+        stat("Atendimento preferido", esc(st.type || "—")) +
+        stat("Crediário em aberto", money(debt.total)) +
+        (st.cancelled ? stat("Cancelados", st.cancelled) : "") +
+        "</div>" +
+        "<h3>Itens mais pedidos</h3>" +
+        (st.items.length
+          ? '<table class="t2">' +
+            st.items
+              .slice(0, 8)
+              .map(
+                ([k, x]) =>
+                  "<tr><td>" +
+                  esc(k) +
+                  '</td><td class="n">' +
+                  x +
+                  " un.</td></tr>",
+              )
+              .join("") +
+            "</table>"
+          : "<p>—</p>") +
+        "<h3>Pedidos</h3>" +
+        '<table class="t2 cashMoves">' +
+        orders
+          .slice()
+          .reverse()
+          .map(
+            (o) =>
+              "<tr><td>#" +
+              o.id +
+              "<small>" +
+              shortDate(o.at) +
+              "</small></td><td>" +
+              esc(itemsText(o)) +
+              "<small>" +
+              esc(
+                [
+                  o.type,
+                  o.status,
+                  o.credit && !o.paid ? "Crediário em aberto" : o.method,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              ) +
+              '</small></td><td class="n">' +
+              money(o.total) +
+              "</td></tr>",
+          )
+          .join("") +
+        "</table>"
+      : "<p>Nenhum pedido encontrado para este cliente.</p>";
+  };
+  const local = () =>
+    s.orders.filter((o) =>
+      digitsOf(c.phone)
+        ? digitsOf(o.phone) === digitsOf(c.phone)
+        : norm(o.name) === norm(c.name),
+    );
+  if (!c.phone) return render(local());
+  api("history", { phone: c.phone })
+    .then((r) => {
+      extra = r.orders;
+      const m = new Map(r.orders.map((o) => [o.id, o]));
+      for (const o of local()) m.set(o.id, o);
+      render([...m.values()]);
+    })
+    .catch(() => render(local()));
 }
 function choose() {
   let t = (prompt("Telefone ou nome do cliente") || "").trim(),
@@ -1361,12 +1830,17 @@ function submitOrder() {
       v("phone").replace(/\D/g, "").length < 10)
   )
     return alert("Confira bairro, endereço, nome e telefone.");
+  const credit = v("mobileMethod") === "credit";
+  if (credit && v("table").startsWith("t"))
+    return alert("Crediário não vale para mesa.");
+  if (credit && (!v("customer") || v("phone").replace(/\D/g, "").length < 10))
+    return alert("Crediário: informe nome e telefone do cliente.");
   act("order", {
     key: token,
     items: cart,
     name: v("customer"),
     phone: v("phone"),
-    posMethod: v("mobileMethod"),
+    ...(credit ? { credit: true } : { posMethod: v("mobileMethod") }),
     changeFor: v("mobileNeed") === "yes" ? n("mobileTender") : 0,
     table: v("table").startsWith("t") ? h.tables[+v("table").slice(1)] : "",
     ...(ship
@@ -1453,24 +1927,13 @@ function panel() {
         "</div>"
       : "<p>Nenhuma mesa cadastrada. A gerência cadastra em Configurações.</p>";
   if (page === "Caixa") html += cashPage();
+  if (page === "Crediário") html += creditPage();
   if (page === "Clientes")
     html +=
       field("find", "Nome ou telefone", q) +
       btn("Buscar", "q=v('find');draw()") +
       btn("Cadastrar", "client(-1)") +
-      (s.clients
-        .map((c, j) =>
-          norm(c.name + " " + c.phone).includes(norm(q))
-            ? '<button class="row" onclick="client(' +
-              j +
-              ')"><b>' +
-              esc(c.name) +
-              "</b><small>" +
-              esc([c.phone, c.address].filter(Boolean).join(" · ")) +
-              "</small></button>"
-            : "",
-        )
-        .join("") || "<p>Nenhum cliente encontrado.</p>");
+      clientRows();
   if (page === "Configurações") html += settings();
   if (page === "Configurações" && s.role === "admin")
     html += btn("Equipe", "team()");
@@ -1575,7 +2038,7 @@ function boardActions(o) {
         ? "Pronto"
         : o.status === "Pronto" && o.type === "Entrega"
           ? "Saiu para entrega"
-          : o.paid
+          : o.paid || o.credit
             ? "Finalizado"
             : "";
   const move = (status, title, cls = "") =>
@@ -1687,7 +2150,9 @@ function card(o, mode) {
                 ) +
                 ")"
               : "")
-          : " · A receber") +
+          : o.credit
+            ? " · Crediário (a receber)"
+            : " · A receber") +
         "</b>") +
     (s.role === "cozinha" && o.paid && live(o)
       ? "<b>Pago · finalize ao entregar</b>"
@@ -3232,6 +3697,7 @@ const officePaths = {
   PDV: "M3 3h2l3 13h11l3-10H6M10 20h.01M18 20h.01M14 8v5M11.5 10.5h5",
   Mesas: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
   Caixa: "M3 7h18v14H3zM3 7V5l14-3v5M21 12h-7v5h7M17 14.5h.1",
+  Crediário: "M4 4h12l4 4v12H4zM8 9h6M8 13h8M8 17h5M16 4v4h4",
   Clientes:
     "M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M18 5q5 3 0 6M20 14l2 3",
   Produtos: "M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10M7 5l9 5",
@@ -3288,7 +3754,7 @@ function arrangeOffice(tabs) {
   const side = block("rail", '<div class="identity">' + brand() + "</div>");
   const area = block("destinations");
   for (const group of [
-    ["Atendimento", "Pedidos", "PDV", "Mesas", "Caixa"],
+    ["Atendimento", "Pedidos", "PDV", "Mesas", "Caixa", "Crediário"],
     [
       "Gestão",
       "Clientes",

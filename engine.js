@@ -104,8 +104,12 @@ export function compact(s, now = Date.now()) {
   nextId(s);
   let limit = spDay(now - KEEP_DAYS * 864e5),
     old = (t) => !!t && spDay(t) < limit,
+    // Crediário em aberto nunca sai do documento: fica até ser quitado.
     orders = s.orders.filter(
-      (o) => closed.includes(o.status) && old(o.paid || o.at),
+      (o) =>
+        closed.includes(o.status) &&
+        old(o.paid || o.at) &&
+        !(o.credit && !o.paid),
     ),
     ids = new Set(orders.map((o) => o.id)),
     tokens = {};
@@ -230,7 +234,9 @@ export function run(s, b, user) {
       to: z,
       phone,
       orders: s.orders.filter((o) =>
-        phone ? o.phone === phone : inside(o.at) || inside(o.paid),
+        phone
+          ? (o.phone || "").replace(/\D/g, "") === phone.replace(/\D/g, "")
+          : inside(o.at) || inside(o.paid),
       ),
       cash: phone
         ? []
@@ -833,6 +839,27 @@ export function run(s, b, user) {
         cash.moves.push({ id: o.id, at, pay: o.pay });
         o.history.push({ op: "pay", who, at, id: o.id });
       }
+      if (b.credit != null) {
+        // Crediário (fiado): só no PDV, com cliente identificado. Fica a
+        // receber até ser quitado na aba Crediário.
+        check(
+          b.credit === true &&
+            cashier &&
+            !web &&
+            type !== "Mesa" &&
+            b.posPay == null &&
+            b.counterPayment == null &&
+            b.posMethod == null,
+          "Confira o crediário",
+        );
+        check(
+          o.name.trim() && o.phone.replace(/\D/g, "").length >= 10,
+          "Crediário exige nome e telefone do cliente",
+        );
+        o.method = "Crediário";
+        o.credit = at;
+        if (b.done === true && !delivery) o.status = "Finalizado";
+      }
       autoPay(o);
       s.orders.push(o);
       out.id = o.id;
@@ -897,7 +924,7 @@ export function run(s, b, user) {
           "Pronto",
           ...(o.type === "Entrega" ? ["Saiu para entrega"] : []),
         ].includes(b.status) ||
-          (o.paid && b.status === "Finalizado") ||
+          ((o.paid || o.credit) && b.status === "Finalizado") ||
           (cashier && b.status === "Cancelado" && b.reason),
         "Confira a situação do pedido.",
       );

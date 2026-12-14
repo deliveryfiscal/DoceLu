@@ -631,3 +631,68 @@ dialog .thermal .customLogo {
     align-items: start;
   }
 }
+
+/* ---------- Crediário e clientes ---------- */
+.creditList {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+}
+.creditCard .cashHead > div {
+  display: grid;
+}
+.creditCard .cashHead small {
+  color: #6b675f;
+}
+.creditTotal {
+  font-size: 22px;
+  color: #a3361c;
+  white-space: nowrap;
+}
+.creditCard table {
+  margin: 12px 0;
+}
+.creditCard td small {
+  display: block;
+  color: #7b766c;
+}
+.creditCard details {
+  margin-top: 10px;
+}
+.creditCard summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.creditCard .wa,
+.clientHead .wa {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #e3f6ea;
+  color: #11603f;
+  font-weight: 700;
+  text-decoration: none;
+}
+.clientRow .debt {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fde7df;
+  color: #a3361c;
+  font-size: 12px;
+}
+.clientHead p {
+  margin: 4px 0;
+  color: #5d594f;
+}
+#cprofile h3 {
+  margin-top: 18px;
+}
+@media (min-width: 992px) {
+  .creditList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
