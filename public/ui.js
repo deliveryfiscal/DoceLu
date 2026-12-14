@@ -266,6 +266,7 @@ function draw() {
       field("pass", "Senha", "", "password") +
       btn("Entrar", "signIn()", "gold");
     if (desktop) arrangeLogin();
+    else main.insertAdjacentHTML("afterbegin", brand());
     return;
   }
   let mgr = ["admin", "gerente"].includes(s.role),
@@ -355,7 +356,7 @@ function draw() {
     arrangeOffice(tabs);
     $(".rail").scrollTop = railY;
     if ($(".basketLines")) $(".basketLines").scrollTop = bagY;
-  }
+  } else main.insertAdjacentHTML("afterbegin", brand());
   if (page === "Produtos" && s.role === "admin") {
     const toggle = block(
       "archiveTools",
@@ -1024,7 +1025,7 @@ function card(o) {
 function receipt(id, k) {
   let o = order(id);
   show(
-    "<h2>" +
+    brand() + "<h2>" +
       ["Preparo", "Pré-conta · em aberto", "Comprovante não fiscal"][k] +
       " #" +
       id +
@@ -2041,7 +2042,7 @@ function audit(log) {
 function cashView(j) {
   let c = s.cash[j];
   show(
-    "<h2>Caixa de " +
+    brand() + "<h2>Caixa de " +
       esc(c.who) +
       "</h2><p>Aberto " +
       when(c.at) +
@@ -2176,7 +2177,7 @@ function arrangeLogin() {
   main.append(
     block(
       "loginPhoto",
-      "<span>Doce Lu</span><small>CONFEITARIA CASEIRA</small>",
+      brand(),
     ),
     login,
   );
@@ -2203,7 +2204,7 @@ function arrangeOffice(tabs) {
   title.remove();
   const side = block(
     "rail",
-    '<div class="identity"><span class="seal">D</span><div>Doce Lu<small>BISTRÔ</small></div></div>',
+    '<div class="identity">' + brand() + '</div>',
   );
   const area = block("destinations");
   for (const group of [
@@ -2247,7 +2248,7 @@ function arrangeOffice(tabs) {
   );
   const head = block(
     "workspaceTop",
-    "<h1>" +
+    brand() + "<h1>" +
       esc(page) +
       '</h1><span class="shopState ' +
       (h.open ? "open" : "") +

@@ -3,7 +3,7 @@ export const initial = () => ({
   products: structuredClone(catalog),
   shop: {
     name: "Doce Lu Bistrô",
-    logo: "/logo.jpg",
+    logo: "/doce-lu.webp",
     address:
       "Prefeito Carlos José Carlson, 200, Centro, Rio Grande da Serra - SP",
     phone: "",

@@ -39,9 +39,9 @@ const titleCase = (x) =>
           : w[0].toUpperCase() + w.slice(1)),
     );
 const brand = () =>
-  h.logo != "/logo.jpg"
-    ? '<img class="customLogo" src="' + esc(h.logo) + '">'
-    : '<div class="wordmark" aria-label="Doce Lu Confeitaria Caseira"><div><span>DO</span><span>CE</span><i></i><span>LU</span></div><sub>CONFEITARIA CASEIRA</sub></div>';
+  '<img class="customLogo" src="' +
+  esc(h?.logo && h.logo !== "/logo.jpg" ? h.logo : "/doce-lu.webp") +
+  '" alt="Doce Lu Bistrô">';
 function visit(p, c = "", search = false) {
   d.close();
   page = p;
@@ -53,6 +53,7 @@ function visit(p, c = "", search = false) {
 }
 function drawer() {
   show(
+    brand() +
     "<h2>" +
       esc(h.name) +
       "</h2>" +

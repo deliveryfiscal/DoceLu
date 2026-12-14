@@ -126,14 +126,12 @@
     padding: 10vh 5vw;
     color: #fff7df;
   }
-  .loginPhoto span {
-    font: italic 68px Georgia;
+  .loginPhoto .customLogo {
+    width: min(30vw, 370px);
+    margin: 0;
   }
-  .loginPhoto small {
-    display: block;
-    color: #ffda8a;
-    letter-spacing: 0.28em;
-  }
+  .workspaceTop .customLogo { display: none; }
+  .identity .customLogo { margin: 0 auto; width: 148px; }
   .loginBox {
     width: min(400px, 84%);
     margin: auto;
@@ -189,23 +187,7 @@
     margin: 0 8px 12px;
     color: #fff8e6;
   }
-  .identity .seal {
-    display: grid;
-    place-items: center;
-    width: 46px;
-    height: 46px;
-    border-radius: 50% 50% 14px 50%;
-    background: #ffd281;
-    color: #133829;
-    font: italic bold 31px Georgia;
-  }
-  .identity small {
-    margin-top: 2px;
-    letter-spacing: 0.32em;
-    color: #efc989;
-    font: 600 10px system-ui;
-    letter-spacing: 0.32em;
-  }
+
   .rail .kicker {
     margin: 24px 14px 10px;
     color: #9bb9ac;
@@ -516,10 +498,10 @@
     max-width: none;
   }
   .desk .item:not(:has(img)):before {
-    content: "Doce Lu";
+    content: "";
     display: grid;
     place-items: center;
-    background: linear-gradient(135deg, #f6eddb, #f9f5ef);
+    background: #f9f5ef url(/doce-lu.webp) center / 76% auto no-repeat;
     color: #8b704b;
     font: italic 23px Georgia;
   }
@@ -800,6 +782,7 @@
       align-items: center;
       gap: 10px;
     }
+    .workspaceTop .customLogo { display: block; width: 100px; margin: 0; }
     .identity,
     .staffCard,
     .rail .kicker {
